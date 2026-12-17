@@ -16,7 +16,6 @@ ___
   <a href="README.ru.md">🇷🇺 Русский</a>
 </p>
 
-> **Vibecode-проект.** Этот репозиторий и приложение написаны с активным использованием ИИ. Используй на свой риск и сохраняй резервные копии рабочих настроек.
 
 FBT Relay читает живые позы трекеров SlimeVR из SteamVR (OpenVR) и публикует прокси-трекеры FBT через собственный драйвер SteamVR. **Калибровка работает в любой позе** — сидя, лёжа или стоя, без T-позы.
 
@@ -63,7 +62,3 @@ FBT Relay читает живые позы трекеров SlimeVR из SteamVR
 - С установленным Inno Setup 6 команда `.\release.ps1` создаёт в `dist` файлы `FBT_Relay-Setup-<версия>.exe`, `FBT_Relay-Portable-<версия>.zip` и `SHA256SUMS.txt`.
 - Подними `__version__` в `fbt_relay/__init__.py`, закоммить изменения и отправь тег `v<версия>`; `.github/workflows/release.yml` соберёт и опубликует оба файла в GitHub Releases.
 - Exe и установщик не подписаны.
-
-# Спасибо
-
-SlimeVR за модель трекеров и пропорции; OpenVR/pyopenvr за API драйвера и трекинга; VRChat за FBT/OSC; CustomTkinter, Pillow, Manrope, PyInstaller и Inno Setup за интерфейс и упаковку.
