@@ -30,8 +30,9 @@ SlimeVR (SteamVR-трекеры)
   `%APPDATA%\vrcal\body-proportions.json`, встроенная базовая копия —
   `fbt_relay/default_body_proportions.json`. Рабочий стол больше не используется.
 - К эталону и к живым прокси добавляются одинаковые статические **смещения выбора**
-  (`fbt_relay/body_offsets.json`, необязательно). Они нужны только для того, чтобы VRChat
-  выбрал наши прокси вместо `human://`; на позу тела они не влияют.
+  (`fbt_relay/body_offsets.json` при запуске из исходников или
+  `%APPDATA%\vrcal\body_offsets.json` при запуске exe; необязательно). Они нужны только
+  для того, чтобы VRChat выбрал наши прокси вместо `human://`; на позу тела они не влияют.
 - При Calibrate мост ставит прокси в эталон; VRChat считает свои оффсеты. После
   калибровки прокси снова следуют за живыми трекерами.
 - **Неиспользуемые роли** (например, локти) отмечаются в GUI. Мост шлёт для них
@@ -59,7 +60,8 @@ SlimeVR (SteamVR-трекеры)
 ## Требования
 
 - Windows, SteamVR, SlimeVR с включённым SteamVR-шарингом FBT-трекеров, VRChat с FBT.
-- Python 3.10+ и зависимости из `requirements.txt` (`pip install -r requirements.txt`):
+- Готовый `FBT_Relay.exe` не требует установленного Python. Для запуска из исходников
+  нужны Python 3.10+ и зависимости из `requirements.txt` (`pip install -r requirements.txt`):
   `openvr`, `Pillow`, `customtkinter`, `psutil`.
 - Собранный драйвер `driver/bin/win64/driver_fbtrelay.dll`, зарегистрированный в SteamVR.
 - Для сборки драйвера нужны заголовки OpenVR SDK в `driver/openvr/`; они не входят
@@ -73,8 +75,9 @@ SlimeVR (SteamVR-трекеры)
 
 ## Установка
 
-0. Установить Python-зависимости: `pip install -r requirements.txt`.
-1. Собрать драйвер (MSVC x64):
+0. Для запуска готовой сборки используйте `FBT_Relay.exe` в корне проекта. Для запуска
+   из исходников установите Python-зависимости: `pip install -r requirements.txt`.
+1. Собрать драйвер (MSVC x64) или использовать готовый `driver\bin\win64\driver_fbtrelay.dll`:
    ```
    call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat"
    cl /nologo /LD /EHsc /std:c++17 /I driver\openvr driver\fbt_relay_driver.cpp /Fe:driver\bin\win64\driver_fbtrelay.dll
@@ -83,14 +86,37 @@ SlimeVR (SteamVR-трекеры)
    ```
    "C:\Program Files (x86)\Steam\steamapps\common\SteamVR\bin\win64\vrpathreg.exe" adddriver "<путь>\driver"
    ```
-3. Зарегистрировать автозапуск в SteamVR (один раз):
+3. Зарегистрировать автозапуск в SteamVR (один раз). Для exe:
+   ```
+   FBT_Relay.exe setup-autostart
+   ```
+   Для исходников:
    ```
    python tools\setup_steamvr_autostart.py
    ```
-   Скрипт создаёт startup-манифест, прописывает его в `appconfig.json` SteamVR и
-   включает `autolaunch` для приложения **FBT Relay**.
+   В обоих случаях создаётся startup-манифест, он прописывается в `appconfig.json`
+   SteamVR и для приложения **FBT Relay** включается `autolaunch`. При запуске из
+   исходников рядом с `FBT_Relay.exe` настройка предпочитает exe; если exe ещё не
+   собран, используется `pythonw` и `fbtrelay_autostart.pyw`.
 4. Запустить SteamVR, SlimeVR и VRChat. При старте SteamVR автоматически запускаются
    FBT Relay и мост.
+
+## Сборка FBT_Relay.exe
+
+`FBT_Relay.exe` — one-file сборка PyInstaller с иконкой, версией, шрифтами, встроенными
+пропорциями и OpenVR DLL. Python на компьютере пользователя для её работы не нужен,
+но зарегистрированный драйвер SteamVR и его DLL по-прежнему должны находиться на диске.
+
+```
+pip install -r requirements-build.txt
+pwsh -ExecutionPolicy Bypass -File .\build.ps1
+```
+
+Сборка создаёт `FBT_Relay.exe` в корне проекта. Без аргументов (двойной клик) exe
+открывает окно настроек; `FBT_Relay.exe gui` делает то же явно. Остальные команды
+(`--help`, `--version`, `config`, `bridge`, `probe` и т. д.) доступны из терминала.
+SteamVR запускает этот же exe с внутренней командой `autostart`: скрытый супервизор
+поднимает окно и мост, а после выхода из SteamVR завершает мост.
 
 ## Пропорции: калибровка и импорт
 
@@ -149,7 +175,10 @@ SlimeVR → VRChat.
 В репозиторий не входят и перечислены в `.gitignore`:
 
 - `%APPDATA%\vrcal\body-proportions.json` — импортированные пользователем пропорции;
-- `fbt_relay\body_offsets.json` — опциональные статические смещения выбора трекеров;
+- `fbt_relay\body_offsets.json` — опциональные статические смещения выбора трекеров
+  для запуска из исходников (в exe не встраиваются);
+- `%APPDATA%\vrcal\body_offsets.json` — те же необязательные статические смещения для
+  запущенного exe;
 - `%APPDATA%\vrcal\custom_offsets.json`, `settings.json` — настройки пользователя;
 - `captures/`, `diag/`, `saves/`.
 

@@ -125,10 +125,17 @@ def cmd_config(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_setup_autostart(args: argparse.Namespace) -> int:
+    from .steamvr_setup import register_for_current_install
+
+    register_for_current_install()
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="FBT Relay", description="VRChat full-body calibration helper")
     parser.add_argument("--version", action="version", version=f"FBT Relay {__version__}")
-    sub = parser.add_subparsers(dest="command", required=True)
+    sub = parser.add_subparsers(dest="command")
 
     probe = sub.add_parser("probe", help="list SteamVR devices and their detected roles")
     probe.set_defaults(func=cmd_probe)
@@ -173,12 +180,40 @@ def build_parser() -> argparse.ArgumentParser:
     test.add_argument("--host", default="127.0.0.1")
     test.set_defaults(func=cmd_test_index)
 
+    autostart = sub.add_parser(
+        "setup-autostart",
+        help="register FBT Relay as an auto-launched SteamVR startup application",
+    )
+    autostart.set_defaults(func=cmd_setup_autostart)
+
     return parser
 
 
 def main(argv=None) -> int:
+    # Redirected stdout/stderr (the SteamVR supervisor writes child logs to
+    # files) should receive each diagnostic line immediately, not at exit.
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(line_buffering=True)
+        except (AttributeError, OSError, ValueError):
+            pass
+
+    arguments = list(sys.argv[1:] if argv is None else argv)
+    if not arguments:
+        # Double-clicking FBT_Relay.exe (or running ``python -m fbt_relay``
+        # without arguments) opens the desktop application.
+        arguments = ["gui"]
+    if arguments[0].lower() == "autostart":
+        # Hidden supervisor entry point used by the SteamVR startup manifest.
+        from .autostart import main as run_supervisor
+
+        run_supervisor()
+        return 0
     parser = build_parser()
-    args = parser.parse_args(argv)
+    args = parser.parse_args(arguments)
+    if args.func is None:
+        parser.print_help()
+        return 2
     return args.func(args)
 
 

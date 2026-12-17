@@ -88,8 +88,13 @@ class Bridge:
         self._probe_mtime = 0.0
         self._probe_index = -1
         self._probe_current = None
+        bundled_body_offsets = os.path.join(os.path.dirname(__file__), "body_offsets.json")
+        user_body_offsets = os.path.join(data_dir(), "body_offsets.json")
         self.body_offsets_path = os.environ.get(
-            "VRCAL_BODY_OFFSETS", os.path.join(os.path.dirname(__file__), "body_offsets.json")
+            "VRCAL_BODY_OFFSETS",
+            bundled_body_offsets
+            if os.path.isfile(bundled_body_offsets)
+            else user_body_offsets,
         )
         self._body_offsets = None
         self._world_offsets = None

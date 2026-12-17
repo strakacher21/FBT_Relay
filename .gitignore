@@ -5,6 +5,10 @@ __pycache__/
 .venv/
 venv/
 
+# Packaging
+build/
+dist/
+
 # C++ build output
 driver/*.obj
 driver/*.lib
