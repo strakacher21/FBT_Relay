@@ -1,8 +1,8 @@
 #ifndef AppVersion
-  #define AppVersion "0.1.0"
+  #define AppVersion "1.0.0"
 #endif
 #ifndef AppVersionNumeric
-  #define AppVersionNumeric "0.1.0.0"
+  #define AppVersionNumeric "1.0.0.0"
 #endif
 
 #define AppName "FBT Relay"

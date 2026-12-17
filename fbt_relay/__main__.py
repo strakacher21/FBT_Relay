@@ -156,7 +156,7 @@ def cmd_remove_integration(args: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="FBT Relay", description="VRChat full-body calibration helper")
-    parser.add_argument("--version", action="version", version=f"FBT Relay {__version__}")
+    parser.add_argument("--version", action="version", version=f"FBT Relay v{__version__}")
     sub = parser.add_subparsers(dest="command")
 
     probe = sub.add_parser("probe", help="list SteamVR devices and their detected roles")
