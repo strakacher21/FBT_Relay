@@ -2,13 +2,9 @@
 
 ## FBT-помощник для [VRChat](https://hello.vrchat.com/): трекеры SlimeVR на входе, прокси-трекеры SteamVR на выходе.
 
-___
-
 <p align="center">
-  <img src="fbt_relay/assets/fbt_relay.png" alt="FBT Relay" width="160">
+  <img src="fbt_relay/assets/fbt_relay.png" alt="FBT Relay" width="128">
 </p>
-
-___
 
 <p align="center">
   <a href="README.md">🇬🇧 English</a>
@@ -16,206 +12,54 @@ ___
   <a href="README.ru.md">🇷🇺 Русский</a>
 </p>
 
-> **Vibecode-проект.** Этот репозиторий и приложение написаны с активным использованием ИИ — это вайбкод. Относись к проекту как к экспериментальному, проверяй, что он делает, и сохраняй резервные копии рабочих настроек.
+> **Vibecode-проект.** Этот репозиторий и приложение написаны с активным использованием ИИ. Используй на свой риск и сохраняй резервные копии рабочих настроек.
 
-FBT Relay читает живые позы трекеров SlimeVR из SteamVR (OpenVR) и публикует собственные трекеры-прокси через свой драйвер SteamVR. VRChat видит их как обычные FBT-трекеры.
-
-Отображаемое имя приложения — **FBT Relay**. Python-пакет и команды называются `fbt_relay`; каталог данных `%APPDATA%\vrcal` и переменные окружения `VRCAL_*` оставлены для совместимости с уже сохранёнными настройками.
-
-Главное: **калибровку FBT можно проходить в любой позе** — сидя, лёжа или стоя, не держа T-позу. Автоподтверждение калибровки делается через VRChat OSC `/input/UseLeft` — как у Standable.
-
-```text
-SlimeVR (SteamVR-трекеры)
-        │  OpenVR
-        ▼
-   FBT Relay bridge ──\\.\pipe\fbtrelay──► driver_fbtrelay.dll ──► 8 трекеров fbtrelay:// ──► VRChat
-```
+FBT Relay читает живые позы трекеров SlimeVR из SteamVR (OpenVR) и публикует прокси-трекеры FBT через собственный драйвер SteamVR. **Калибровка работает в любой позе** — сидя, лёжа или стоя, без T-позы.
 
 # Скачать
 
-### [:arrow_forward: Скачать из Releases](https://github.com/strakacher21/FBT_Relay/releases)
-
-### :arrow_forward: Клонировать репозиторий (полный проект)
-
-```text
-https://github.com/strakacher21/FBT_Relay.git
-```
+- [:arrow_forward: Releases](https://github.com/strakacher21/FBT_Relay/releases)
+- Клонировать: `https://github.com/strakacher21/FBT_Relay.git`
 
 # Требования
 
 - Windows 10/11 x64
 - [SteamVR](https://store.steampowered.com/app/250820/SteamVR/)
-- [SlimeVR](https://slimevr.dev/) с включённым **SteamVR-шарингом трекеров**
+- SlimeVR с включённым SteamVR-шарингом трекеров
 - VRChat с включёнными FBT, OSC, One Handed Calibration и IK Debug Logging
-- Импортированные пропорции тела из SlimeVR для точного трекинга. Без импорта FBT Relay использует встроенные пропорции, которые могут не совпадать с твоим телом.
-
-Установщику и portable-сборке Python не нужен. Для запуска из исходников нужны Python 3.10+ и зависимости из `requirements.txt`: `openvr`, `Pillow`, `customtkinter`, `psutil`.
-
-В VRChat должны быть включены эти параметры реестра:
-
-```text
-HKCU\Software\VRChat\VRChat\VRC_IK_DEBUG_LOGGING = 1
-HKCU\Software\VRChat\VRChat\VRC_IK_ONE_HANDED_CALIBRATION = 1
-```
+- Экспорт пропорций тела из SlimeVR (настоятельно рекомендуется)
 
 # Установка
 
-## Установщик
+**Установщик** — запусти `FBT_Relay-Setup-<версия>.exe`. Он ставит приложение для текущего пользователя в `%LOCALAPPDATA%\Programs\FBT Relay`, создаёт ярлыки, регистрирует встроенный драйвер SteamVR и автозапуск, добавляет деинсталлятор. При удалении данные в `%APPDATA%\vrcal` сохраняются.
 
-1. Запустить `FBT_Relay-Setup-<версия>.exe`. Установка идёт для текущего пользователя в `%LOCALAPPDATA%\Programs\FBT Relay`, права администратора не нужны. Можно выбрать другую папку и снять галочку ярлыка на рабочем столе.
-2. Установщик кладёт `FBT_Relay.exe`, драйвер SteamVR и оба README, создаёт ярлыки, регистрирует драйвер в OpenVR и автозапуск SteamVR, устанавливает деинсталлятор.
-3. Если SteamVR ещё не установлен, файлы всё равно установятся. После установки SteamVR запусти `FBT_Relay.exe install-integration`.
-4. Запусти SteamVR, SlimeVR и VRChat. При старте SteamVR автоматически запускаются FBT Relay и мост.
+**Portable** — полностью распакуй `FBT_Relay-Portable-<версия>.zip` и запусти `FBT_Relay.exe`. При первом обычном запуске он регистрирует встроенный драйвер и автозапуск SteamVR для текущей папки. Если перенести папку, запусти exe ещё раз. Снять интеграцию: `FBT_Relay.exe remove-integration`.
 
-Удаление — через **Параметры Windows → Приложения** или `unins000.exe` в папке установки. Деинсталлятор снимает регистрацию своего драйвера и автозапуска, но сохраняет профили, пропорции и смещения в `%APPDATA%\vrcal`.
+**Из исходников** — `pip install -r requirements.txt`, затем `python -m fbt_relay install-integration` и `python -m fbt_relay`.
 
-Exe и установщик не подписаны, поэтому Windows SmartScreen может показать предупреждение.
+Если SteamVR установлен позже FBT Relay, выполни `FBT_Relay.exe install-integration`.
 
-## Portable-версия
+# Первый запуск
 
-1. Полностью распаковать `FBT_Relay-Portable-<версия>.zip` в постоянную папку, куда можно писать. Не запускать изнутри архива. Внутри уже есть exe, драйвер и `portable.flag`.
-2. Запустить `FBT_Relay.exe`. При обычном запуске без аргументов portable-копия регистрирует свой драйвер и автозапуск SteamVR для текущего расположения. Настройки хранятся в `%APPDATA%\vrcal`, поэтому замена файлов приложения их не затирает.
-3. Если перенести папку в другое место, снова открой `FBT_Relay.exe` из нового места. Регистрация обновится, старый несуществующий путь драйвера будет удалён.
-4. Если SteamVR был установлен позже, выполни `FBT_Relay.exe install-integration`.
-
-Снять регистрацию portable-копии, не удаляя её файлы и настройки:
-
-```text
-FBT_Relay.exe remove-integration
-```
-
-## Запуск из исходников
-
-```text
-python -m pip install -r requirements.txt
-python -m fbt_relay install-integration
-```
-
-Команда интеграции регистрирует папку `driver` в SteamVR и создаёт манифест автозапуска. Это же можно сделать вручную:
-
-```text
-"C:\Program Files (x86)\Steam\steamapps\common\SteamVR\bin\win64\vrpathreg.exe" adddriver "<путь>\driver"
-python tools\setup_steamvr_autostart.py
-```
-
-Если нужно пересобрать драйвер SteamVR (MSVC x64):
-
-```text
-call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat"
-cl /nologo /LD /EHsc /std:c++17 /I driver\openvr driver\fbt_relay_driver.cpp /Fe:driver\bin\win64\driver_fbtrelay.dll
-```
-
-# Первый запуск и калибровка
-
-1. В SlimeVR откалибруй пропорции тела (AutoBone или ручная настройка).
-2. В SlimeVR открой **Body Proportions → Export proportions**.
-3. В FBT Relay нажми **Import…** и выбери этот `body-proportions.json`. Файл сохранится внутри приложения.
-4. Отметь используемые роли трекеров в FBT Relay.
-5. Запусти SteamVR, SlimeVR и VRChat.
-6. В VRChat нажми **Calibrate** в любой позе — сидя, лёжа или стоя. Вставать в T-позу не нужно, мост сам подтвердит калибровку.
-7. Когда позже наденешь локти — отметь их в GUI и проверь, как двигаются руки.
-
-Порядок запуска после перезагрузки: SteamVR (FBT Relay и мост запустятся сами) → SlimeVR → VRChat.
-
-Повторная настройка эталона не нужна: он строится из пропорций твоего тела и хранится на диске. При обновлении пропорций: экспорт из SlimeVR → импорт в FBT Relay → перезапуск SteamVR → Calibrate. То же касается правки `body_offsets.json`.
+1. В SlimeVR: **Body Proportions → Export proportions**.
+2. В FBT Relay нажми **Import…**, выбери `body-proportions.json` и включи используемые трекеры.
+3. Запусти SteamVR → SlimeVR → VRChat.
+4. В VRChat нажми **Calibrate** в любой позе. T-поза не нужна. Если позже начнёшь использовать локти, включи их в GUI и проверь руки.
 
 # Как это работает
 
 - Роли: `WAIST`, `CHEST`, `LEFT_FOOT`, `RIGHT_FOOT`, `LEFT_KNEE`, `RIGHT_KNEE`, `LEFT_ELBOW`, `RIGHT_ELBOW`.
-- **Эталон строится из пропорций тела SlimeVR.** Это те же длины сегментов, по которым SlimeVR вычисляет позы своих виртуальных трекеров. Мост воспроизводит их T-позу (туловище и ноги вертикально, руки в стороны) относительно HMD. Поэтому вставать в T-позу для калибровки не нужно, а случайный сбой живого трекинга в момент калибровки не попадает в эталон.
-- Пропорции хранятся в приложении: импортированная копия — `%APPDATA%\vrcal\body-proportions.json`, встроенная базовая копия — `fbt_relay/default_body_proportions.json`.
-- К эталону и к живым прокси добавляются одинаковые статические **смещения выбора**. Они необязательны: `fbt_relay/body_offsets.json` для запуска из исходников или `%APPDATA%\vrcal\body_offsets.json` для запущенного exe. Они нужны только для того, чтобы VRChat выбрал наши прокси вместо `human://`; на позу тела они не влияют.
-- При Calibrate мост ставит прокси в эталон, и VRChat считает свои оффсеты. После калибровки прокси снова следуют за живыми трекерами.
-- **Неиспользуемые роли** (например, локти) отмечаются в GUI. Мост шлёт для них невалидную позу, драйвер помечает устройство как disconnected, и VRChat его не видит. Эталон содержит все восемь ролей, поэтому включение роли не требует повторной настройки. Для локтей используется стандартный T-поворот рук — это надо проверить на практике.
-- Смещения из GUI (`custom_offsets.json`) применяются к живой позе и не меняют эталон. Направления «вправо / вверх / вперёд» берутся из yaw корпуса (WAIST, затем CHEST), поэтому поворот и наклон головы не сдвигают прокси. Статические `body_offsets.json` применяются в той же системе координат.
-- **Координаты OpenVR:** мост читает исходные трекеры в `TrackingUniverseRawAndUncalibrated` и отдаёт прокси драйверу тоже в raw-пространстве. Тогда SteamVR сам применяет Standing/OVRAS Space Drag ровно один раз. Если читать Standing-позы и передавать их в драйвер, сдвиг Space Drag применяется дважды: прокси уезжают относительно HMD, а при калибровке VRChat начинает выбирать `human://`. Это была причина бага «Space Drag ломает скелет».
-- **Отображение трекеров:** прокси используют render model `{htc}/rendermodels/vr_tracker_vive_1_0` (как трекеры SlimeVR) и сообщают battery-status, поэтому VRChat и OVRAS показывают их как обычные трекеры. На время работы SteamVR драйвер подменяет render model исходных `human://` устройств на невалидную, чтобы VRChat не рисовал второй набор. Это только визуальная подмена; трекинг, роли и настройки SlimeVR не меняются. После перезапуска SteamVR старые модели возвращаются, и подмена применяется снова.
+- Эталон калибровки строится из пропорций тела SlimeVR относительно HMD.
+- Мост читает позы в raw-пространстве OpenVR, передаёт их в `\\.\pipe\fbtrelay`, а драйвер публикует восемь прокси `fbtrelay://`. Неиспользуемые роли помечаются как disconnected.
+- Смещения GUI (`custom_offsets.json`) применяются вживую. Необязательный `body_offsets.json` помогает VRChat выбрать нужные трекеры. Пользовательские данные лежат в `%APPDATA%\vrcal`.
 
-# Пропорции: калибровка и импорт
+# Сборка и релиз
 
-- Эталон из пропорций SlimeVR зависит от точности измерений SlimeVR. Если пропорции или AutoBone посчитаны плохо, тело может систематически съезжать; перемерь пропорции и импортируй новый экспорт. Живой сбой в момент калибровки в эталон не попадает.
-- Для локтей используется стандартный T-поворот рук. Когда включишь локти, проверь, что руки двигаются правильно.
-- Скрытие ролей: невалидная поза → `deviceIsConnected=false`; VRChat выбирает только включённые роли. **Не выключай общий SteamVR-шаринг SlimeVR** — мост берёт из него живые позы. Наши неиспользуемые роли скрываются через `deviceIsConnected`, но чужие `human://` устройства так скрыть нельзя: VRChat может иногда выбрать `human://LEFT_ELBOW` (это наблюдалось один раз). Если тело при этом ведёт себя хорошо, ничего в SlimeVR менять не нужно. Отключать шаринг роли в SlimeVR имеет смысл только если конкретный `human://` трекер реально мешает. Когда включишь локти — верни шаринг и отметь роли в GUI; эталон для них уже есть.
-- При смене аватара на сильно другие пропорции эталон пересчитывать не нужно — он привязан к телу пользователя. Если калибровка стала кривой, проверь пропорции и трекинг, затем импортируй актуальный экспорт.
-- Драйвер добавляет устройства с задержкой 5 секунд, чтобы не забрать индексы у SlimeVR-моста, и связывает `deviceIsConnected` с валидностью позы.
-- Позы в драйвер передаются сырой матрицей, без пересчёта через Эйлеры.
-- `TrackingOverrides` в SteamVR с направлением `fbtrelay → human` даёт петлю — не использовать.
-- Мост запускается и перезапускается автоматически вместе со SteamVR; вручную запускать его больше не нужно.
-
-# GUI
-
-- Одно окно в тёмной теме, шрифт Manrope, интерфейс на английском, без бокового меню и отдельной плашки PROPORTIONS.
-- Мост запускается автоматически при старте SteamVR; кнопки Start Bridge/Reload в интерфейсе нет. Скрытый супервизор перезапускает мост, если тот завершился, пока SteamVR работает.
-- Верхняя строка встроена в ту же четырёхколоночную сетку, что и карточки. Слева **Proportions** (**Import…**, **Reset**), справа **Trackers & Offsets** (`8/8`, **Reset All**, **Import Offsets…**, **Export Offsets…**, **Apply offsets**). Группы разделены тонкой линией по центру. Кнопки шапки используют один стиль.
-- Все восемь трекеров видны сразу в сетке 4×2 без прокрутки. У каждой роли свой переключатель, кнопка Reset и ползунки позиции (см) и поворота (°). У каждого ползунка есть кнопки `−` и `+` с шагом 1 см (позиция) и 1° (поворот) в пределах диапазона; шаг перетаскивания не изменён. Смещения сохраняются в `custom_offsets.json` и применяются вживую; набор ролей хранится в `settings.json`.
-- Имена трекеров набраны Manrope Bold, подписи и значения — Manrope SemiBold; дорожки ползунков имеют толщину 3 px, неактивная часть светлее.
-- Обычное окно при запуске имеет размер 1306×727, поэтому шапка и все карточки видны без прокрутки. При разворачивании кнопкой □ общий масштаб контейнера подбирается по ширине и высоте окна (не более 2×), при восстановлении возвращается обычный масштаб 1×.
-- Ярлык на рабочем столе называется **FBT Relay** и запускает `FBT_Relay.exe`. Установщик создаёт его по умолчанию; при запуске из исходников используется `pythonw -m fbt_relay gui`.
-
-# Сборка FBT_Relay.exe и релиза
-
-`FBT_Relay.exe` — one-file сборка PyInstaller с иконкой, версией, шрифтами, встроенными пропорциями и OpenVR DLL. Python на компьютере пользователя для её работы не нужен, но зарегистрированный драйвер SteamVR и его DLL по-прежнему должны находиться на диске: установщик и portable-сборка делают это сами.
-
-Установи зависимости для сборки и собери exe:
-
-```text
-python -m pip install -r requirements-build.txt
-pwsh -ExecutionPolicy Bypass -File .\build.ps1
-```
-
-Сборка создаёт `FBT_Relay.exe` в корне проекта. Без аргументов (двойной клик) exe открывает окно настроек; `FBT_Relay.exe gui` делает то же явно. Остальные команды (`--help`, `--version`, `config`, `bridge`, `probe` и так далее) доступны из терминала.
-
-SteamVR запускает этот же exe с внутренней командой `autostart`: скрытый супервизор поднимает окно и мост, а после выхода из SteamVR завершает мост.
-
-Для сборки установщика нужен Inno Setup 6 (компилятор `ISCC.exe`):
-
-```text
-winget install JRSoftware.InnoSetup --scope user
-```
-
-Полный релиз собирается одной командой:
-
-```text
-pwsh -ExecutionPolicy Bypass -File .\release.ps1
-```
-
-Скрипт берёт версию из `__version__` в `fbt_relay/__init__.py`, пересобирает exe, упаковывает portable ZIP и компилирует Setup. В `dist` появляются:
-
-- `FBT_Relay-Setup-<версия>.exe` — установщик;
-- `FBT_Relay-Portable-<версия>.zip` — portable-сборка;
-- `SHA256SUMS.txt` — контрольные суммы для GitHub Release.
-
-Порядок обновления: поднять `__version__`, при необходимости пересобрать драйвер, запустить `release.ps1` и приложить новые файлы из `dist` к GitHub Release. Для сборки должен существовать `driver\bin\win64\driver_fbtrelay.dll`; заголовки OpenVR SDK для обычной пересборки релиза не требуются. `build.ps1 -Python <путь>` и `release.ps1 -Python <путь>` позволяют выбрать конкретный Python.
-
-Для автоматической публикации на GitHub есть workflow `.github/workflows/release.yml`. Достаточно поднять `__version__`, закоммитить изменения и отправить тег с тем же номером:
-
-```text
-git tag v0.1.0
-git push origin v0.1.0
-```
-
-Workflow соберёт Setup и portable ZIP на `windows-latest`, проверит совпадение тега с `fbt_relay.__version__`, создаст GitHub Release и приложит к нему оба файла и `SHA256SUMS.txt`. Ручной запуск через **Actions → Build release → Run workflow** тоже собирает файлы, но не публикует релиз. Чтобы сборка работала в GitHub Actions, `driver/bin/win64/driver_fbtrelay.dll` должен быть в репозитории (он исключён из игнорирования в `.gitignore`). Exe и установщик сейчас не подписаны; для подписанных релизов нужен сертификат подписи кода.
-
-# Личные данные
-
-В репозиторий не входят и перечислены в `.gitignore`:
-
-- `%APPDATA%\vrcal\body-proportions.json` — импортированные пользователем пропорции;
-- `fbt_relay\body_offsets.json` — опциональные статические смещения выбора трекеров для запуска из исходников (в exe не встраиваются);
-- `%APPDATA%\vrcal\body_offsets.json` — те же необязательные статические смещения для запущенного exe;
-- `%APPDATA%\vrcal\custom_offsets.json`, `settings.json` — настройки пользователя;
-- `%APPDATA%\vrcal\integration.log`, `crash.log` — журналы интеграции и ошибок запуска;
-- `captures/`, `diag/`, `saves/`.
-
-`fbt_relay\default_body_proportions.json` — встроенная базовая копия пропорций. Для другого пользователя её нужно заменить своим экспортом через кнопку импорта.
-
-`body_offsets.json` не обязателен: без него смещения выбора нулевые, и тело всё равно получается корректным; файл нужен только как дополнительная подстройка для выбора трекеров VRChat.
+- `pip install -r requirements-build.txt`, затем `.\build.ps1` собирает `FBT_Relay.exe`.
+- С установленным Inno Setup 6 команда `.\release.ps1` создаёт в `dist` файлы `FBT_Relay-Setup-<версия>.exe`, `FBT_Relay-Portable-<версия>.zip` и `SHA256SUMS.txt`.
+- Подними `__version__` в `fbt_relay/__init__.py`, закоммить изменения и отправь тег `v<версия>`; `.github/workflows/release.yml` соберёт и опубликует оба файла в GitHub Releases.
+- Exe и установщик не подписаны.
 
 # Спасибо
 
-- [SlimeVR](https://github.com/SlimeVR/SlimeVR) за модель виртуальных трекеров и формат экспорта пропорций тела.
-- [OpenVR / SteamVR](https://github.com/ValveSoftware/openvr) и [pyopenvr](https://github.com/cmbruns/pyopenvr) за API драйвера и трекинга.
-- [VRChat](https://hello.vrchat.com/) за FBT, OSC и процесс калибровки.
-- [CustomTkinter](https://github.com/TomSchimansky/CustomTkinter) и [Pillow](https://python-pillow.org/) за GUI и отрисовку оверлея.
-- [Manrope](https://github.com/sharanda/manrope) за шрифт интерфейса (SIL Open Font License 1.1; файлы шрифта и лицензия лежат в `fbt_relay/assets/fonts/`).
-- [PyInstaller](https://pyinstaller.org/) и [Inno Setup](https://jrsoftware.org/isinfo.php) за упаковку.
+SlimeVR за модель трекеров и пропорции; OpenVR/pyopenvr за API драйвера и трекинга; VRChat за FBT/OSC; CustomTkinter, Pillow, Manrope, PyInstaller и Inno Setup за интерфейс и упаковку.
