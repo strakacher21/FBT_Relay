@@ -1,0 +1,126 @@
+param(
+    [string]$Python = "python",
+    [string]$Iscc = "",
+    [switch]$SkipExeBuild
+)
+
+$ErrorActionPreference = "Stop"
+$root = Split-Path -Parent $MyInvocation.MyCommand.Path
+Set-Location $root
+
+$version = (& $Python -c "import fbt_relay; print(fbt_relay.__version__)").Trim()
+if ($LASTEXITCODE -ne 0 -or -not $version) {
+    throw "Unable to read fbt_relay.__version__"
+}
+$parts = @([regex]::Matches($version, "\d+") | ForEach-Object { [int]$_.Value } | Select-Object -First 4)
+while ($parts.Count -lt 4) {
+    $parts += 0
+}
+$numericVersion = $parts -join "."
+Write-Host "FBT Relay release version: $version"
+
+if (-not $SkipExeBuild) {
+    & (Join-Path $root "build.ps1") -Python $Python
+}
+
+if (-not $Iscc) {
+    $candidates = @()
+    if ($env:LOCALAPPDATA) {
+        $candidates += (Join-Path $env:LOCALAPPDATA "Programs\Inno Setup 6\ISCC.exe")
+    }
+    $candidates += "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+    $candidates += "C:\Program Files\Inno Setup 6\ISCC.exe"
+    $command = Get-Command iscc.exe -ErrorAction SilentlyContinue
+    if ($command) {
+        $candidates += $command.Source
+    }
+    foreach ($candidate in $candidates) {
+        if ($candidate -and (Test-Path -LiteralPath $candidate -PathType Leaf)) {
+            $Iscc = $candidate
+            break
+        }
+    }
+}
+if (-not $Iscc -or -not (Test-Path -LiteralPath $Iscc -PathType Leaf)) {
+    throw "Inno Setup 6 was not found. Install it with: winget install JRSoftware.InnoSetup --scope user"
+}
+
+$dist = Join-Path $root "dist"
+New-Item -ItemType Directory -Path $dist -Force | Out-Null
+$releaseRoot = Join-Path $root "build\release"
+$portableName = "FBT_Relay-Portable-$version"
+$portableDir = Join-Path $releaseRoot $portableName
+if (Test-Path -LiteralPath $portableDir) {
+    Remove-Item -LiteralPath $portableDir -Recurse -Force
+}
+New-Item -ItemType Directory -Path (Join-Path $portableDir "driver\bin\win64") -Force | Out-Null
+
+Copy-Item -LiteralPath (Join-Path $root "FBT_Relay.exe") -Destination $portableDir
+Copy-Item -LiteralPath (Join-Path $root "driver\driver.vrdrivermanifest") -Destination (Join-Path $portableDir "driver")
+Copy-Item -LiteralPath (Join-Path $root "driver\bin\win64\driver_fbtrelay.dll") -Destination (Join-Path $portableDir "driver\bin\win64")
+Copy-Item -LiteralPath (Join-Path $root "README.md") -Destination $portableDir
+Copy-Item -LiteralPath (Join-Path $root "README.ru.md") -Destination $portableDir
+New-Item -ItemType File -Path (Join-Path $portableDir "portable.flag") -Force | Out-Null
+$portableReadme = @(
+    "FBT Relay Portable $version",
+    "",
+    "1. Extract the whole folder to a permanent writable location.",
+    "2. Run FBT_Relay.exe. On the first normal launch it registers the bundled",
+    "   SteamVR driver and the autostart entry for its current location.",
+    "3. SteamVR, SlimeVR (with SteamVR tracker sharing) and VRChat are required.",
+    "   Import your own SlimeVR body proportions in the FBT Relay window.",
+    "",
+    "If you move the folder, open FBT_Relay.exe from the new location again.",
+    "If SteamVR was not installed yet, run this after installing SteamVR:",
+    "    FBT_Relay.exe install-integration",
+    "",
+    "To remove the integration without deleting user settings:",
+    "    FBT_Relay.exe remove-integration",
+    "",
+    "Detailed instructions: README.md (English) / README.ru.md (Russian)",
+    ""
+)
+Set-Content -LiteralPath (Join-Path $portableDir "README-Portable.txt") -Value $portableReadme -Encoding UTF8
+
+$portableZip = Join-Path $dist "FBT_Relay-Portable-$version.zip"
+$oldErrorAction = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
+try {
+    & $Python (Join-Path $root "tools\make_portable_zip.py") $portableDir $portableZip
+    $zipExit = $LASTEXITCODE
+} finally {
+    $ErrorActionPreference = $oldErrorAction
+}
+if ($zipExit -ne 0) {
+    throw "Portable ZIP creation failed with exit code $zipExit"
+}
+
+$installerLog = Join-Path $releaseRoot "iscc.log"
+$oldErrorAction = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
+try {
+    & $Iscc "/DAppVersion=$version" "/DAppVersionNumeric=$numericVersion" (Join-Path $root "packaging\installer.iss") *> $installerLog
+    $isccExit = $LASTEXITCODE
+} finally {
+    $ErrorActionPreference = $oldErrorAction
+}
+if ($isccExit -ne 0) {
+    Get-Content -LiteralPath $installerLog -Tail 80
+    throw "Inno Setup compilation failed with exit code $isccExit"
+}
+Get-Content -LiteralPath $installerLog -Tail 6
+
+$setupExe = Join-Path $dist "FBT_Relay-Setup-$version.exe"
+$hashLines = @()
+foreach ($artifact in @($setupExe, $portableZip)) {
+    if (-not (Test-Path -LiteralPath $artifact -PathType Leaf)) {
+        throw "Expected release artifact is missing: $artifact"
+    }
+    $hash = (Get-FileHash -LiteralPath $artifact -Algorithm SHA256).Hash.ToLowerInvariant()
+    $hashLines += "$hash  $([IO.Path]::GetFileName($artifact))"
+}
+Set-Content -LiteralPath (Join-Path $dist "SHA256SUMS.txt") -Value $hashLines -Encoding ascii
+
+Write-Host ""
+Write-Host "Release artifacts:"
+Get-Item -LiteralPath $setupExe, $portableZip | Select-Object FullName, Length, LastWriteTime

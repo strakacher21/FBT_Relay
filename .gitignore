@@ -13,7 +13,9 @@ dist/
 driver/*.obj
 driver/*.lib
 driver/*.exp
-driver/bin/
+driver/bin/*
+!driver/bin/win64/
+!driver/bin/win64/driver_fbtrelay.dll
 driver/openvr/
 *.obj
 

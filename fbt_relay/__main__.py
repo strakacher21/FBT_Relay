@@ -132,6 +132,28 @@ def cmd_setup_autostart(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_install_integration(args: argparse.Namespace) -> int:
+    from .steamvr_setup import install_integration
+
+    try:
+        install_integration(quiet=args.quiet)
+    except Exception as exc:  # noqa: BLE001 - report expected integration failures
+        print(f"FBT Relay integration failed: {exc}")
+        return 0 if args.best_effort else 1
+    return 0
+
+
+def cmd_remove_integration(args: argparse.Namespace) -> int:
+    from .steamvr_setup import remove_integration
+
+    try:
+        remove_integration(quiet=args.quiet)
+    except Exception as exc:  # noqa: BLE001 - report expected integration failures
+        print(f"FBT Relay integration removal failed: {exc}")
+        return 0 if args.best_effort else 1
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="FBT Relay", description="VRChat full-body calibration helper")
     parser.add_argument("--version", action="version", version=f"FBT Relay {__version__}")
@@ -186,6 +208,22 @@ def build_parser() -> argparse.ArgumentParser:
     )
     autostart.set_defaults(func=cmd_setup_autostart)
 
+    integration = sub.add_parser(
+        "install-integration",
+        help="register this FBT Relay copy with the SteamVR driver and autostart",
+    )
+    integration.add_argument("--quiet", action="store_true", help=argparse.SUPPRESS)
+    integration.add_argument("--best-effort", action="store_true", help=argparse.SUPPRESS)
+    integration.set_defaults(func=cmd_install_integration)
+
+    remove = sub.add_parser(
+        "remove-integration",
+        help="remove this FBT Relay copy's SteamVR driver and autostart registration",
+    )
+    remove.add_argument("--quiet", action="store_true", help=argparse.SUPPRESS)
+    remove.add_argument("--best-effort", action="store_true", help=argparse.SUPPRESS)
+    remove.set_defaults(func=cmd_remove_integration)
+
     return parser
 
 
@@ -200,6 +238,13 @@ def main(argv=None) -> int:
 
     arguments = list(sys.argv[1:] if argv is None else argv)
     if not arguments:
+        if getattr(sys, "frozen", False):
+            try:
+                from .steamvr_setup import integrate_portable_on_launch
+
+                integrate_portable_on_launch()
+            except Exception:  # noqa: BLE001 - portable GUI must still open
+                pass
         # Double-clicking FBT_Relay.exe (or running ``python -m fbt_relay``
         # without arguments) opens the desktop application.
         arguments = ["gui"]
