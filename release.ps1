@@ -60,6 +60,7 @@ Copy-Item -LiteralPath (Join-Path $root "driver\driver.vrdrivermanifest") -Desti
 Copy-Item -LiteralPath (Join-Path $root "driver\bin\win64\driver_fbtrelay.dll") -Destination (Join-Path $portableDir "driver\bin\win64")
 Copy-Item -LiteralPath (Join-Path $root "README.md") -Destination $portableDir
 Copy-Item -LiteralPath (Join-Path $root "README.ru.md") -Destination $portableDir
+Copy-Item -LiteralPath (Join-Path $root "fbt_relay_screenshot.png") -Destination $portableDir
 New-Item -ItemType File -Path (Join-Path $portableDir "portable.flag") -Force | Out-Null
 $portableReadme = @(
     "FBT Relay Portable $version",

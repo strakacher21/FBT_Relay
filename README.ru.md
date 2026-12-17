@@ -2,9 +2,13 @@
 
 ## FBT-помощник для [VRChat](https://hello.vrchat.com/): трекеры SlimeVR на входе, прокси-трекеры SteamVR на выходе.
 
+___
+
 <p align="center">
-  <img src="fbt_relay/assets/fbt_relay.png" alt="FBT Relay" width="128">
+  <img src="fbt_relay_screenshot.png" alt="Окно приложения FBT Relay" width="100%">
 </p>
+
+___
 
 <p align="center">
   <a href="README.md">🇬🇧 English</a>

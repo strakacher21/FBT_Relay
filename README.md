@@ -2,9 +2,13 @@
 
 ## Full-body tracking relay for [VRChat](https://hello.vrchat.com/): SlimeVR in, SteamVR proxy trackers out.
 
+___
+
 <p align="center">
-  <img src="fbt_relay/assets/fbt_relay.png" alt="FBT Relay" width="128">
+  <img src="fbt_relay_screenshot.png" alt="FBT Relay application window" width="100%">
 </p>
+
+___
 
 <p align="center">
   <a href="README.md">🇬🇧 English</a>

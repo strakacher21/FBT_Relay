@@ -52,6 +52,7 @@ Source: "driver\driver.vrdrivermanifest"; DestDir: "{app}\driver"; Flags: ignore
 Source: "driver\bin\win64\driver_fbtrelay.dll"; DestDir: "{app}\driver\bin\win64"; Flags: ignoreversion
 Source: "README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "README.ru.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "fbt_relay_screenshot.png"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"; Comment: "FBT Relay"
