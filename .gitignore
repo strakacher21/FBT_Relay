@@ -1,0 +1,39 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+
+# C++ build output
+driver/*.obj
+driver/*.lib
+driver/*.exp
+driver/bin/
+driver/openvr/
+*.obj
+
+# Local logs and captures
+*.log
+osc9001_capture.txt
+*.tmp
+
+# OS / editor
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+
+# Per-user measurements (never commit)
+fbt_relay/body_offsets.json
+fbt_relay/abs_offsets.json
+fbt_relay/abs_rotations.json
+body-proportions.json
+body-proportions*.json
+fbt_relay/body-proportions*.json
+fbt_relay/probe_plan.json
+fbt_relay/standable_model.json
+fbt_relay/custom_offsets.json
+captures/
+saves/
+diag/
