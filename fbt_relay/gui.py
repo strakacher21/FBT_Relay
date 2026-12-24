@@ -151,15 +151,8 @@ class Gui:
         self._pending_save = None
         self._closed = False
         self._loaded_fonts: list[str] = []
-        self._window_scale = 1.0
-        self._normal_window_size: tuple[int, int] | None = None
-        self._normal_window_pixels: tuple[int, int] | None = None
-        self._window_state = None
-        self._window_scale_job = None
         self._content_fit_job = None
         self._last_configure_size = None
-        self._restoring_normal = False
-        self._padding_base: dict | None = None
 
         ctk.set_window_scaling(1.0)
         ctk.set_widget_scaling(1.0)
@@ -198,7 +191,7 @@ class Gui:
         self._resize_bindtag = f"FbtRelayRoot{id(self.root)}"
         self.root.bindtags((self._resize_bindtag,) + self.root.bindtags())
         self.root.bind_class(self._resize_bindtag, "<Configure>", self._on_root_configure)
-        self.root.after(250, self._finalize_launch_layout)
+        self.root.after(250, self._position_header_separator)
         self.root.after(300, self._center_window)
         self.root.after(120, self._style_titlebar)
 
@@ -312,29 +305,6 @@ class Gui:
         except Exception:  # noqa: BLE001
             pass
 
-    def _finalize_launch_layout(self) -> None:
-        if self._closed:
-            return
-        self._window_state = self.root.state()
-        self._remember_normal_size()
-        self._position_header_separator()
-
-    def _remember_normal_size(self) -> None:
-        if (
-            self.root.state() != "normal"
-            or self._window_scale != 1.0
-            or self._restoring_normal
-        ):
-            return
-        width = self.root.winfo_width()
-        height = self.root.winfo_height()
-        if width > 100 and height > 100:
-            self._normal_window_size = (
-                int(self.root._current_width),
-                int(self.root._current_height),
-            )
-            self._normal_window_pixels = (width, height)
-
     def _on_root_configure(self, event=None) -> None:
         if self._closed or event is None or event.widget is not self.root:
             return
@@ -342,119 +312,15 @@ class Gui:
         if size == self._last_configure_size:
             return
         self._last_configure_size = size
-        state = self.root.state()
         if self._content_fit_job is not None:
             self.root.after_cancel(self._content_fit_job)
-        self._content_fit_job = self.root.after(120, self._fit_content_width)
-        if state == "normal":
-            self._remember_normal_size()
-        if state in ("normal", "zoomed") and state != self._window_state:
-            self._window_state = state
-            self._schedule_window_scale()
-
-    def _schedule_window_scale(self) -> None:
-        if self._window_scale_job is not None:
-            try:
-                self.root.after_cancel(self._window_scale_job)
-            except Exception:  # noqa: BLE001
-                pass
-        self._window_scale_job = self.root.after(80, self._update_window_scale)
-
-    def _update_window_scale(self) -> None:
-        self._window_scale_job = None
-        if self._closed:
-            return
+        # Let the native resize/snap animation finish before reflowing the
+        # (fairly large) CustomTkinter widget tree.  The old code additionally
+        # rescaled every widget at this point, which made each maximize/restore
+        # transition take seconds.  The layout below is fluid instead.
         state = self.root.state()
-        if state == "zoomed":
-            self._apply_maximized_scale()
-        elif state == "normal":
-            self._restore_normal_scale()
-
-    def _apply_maximized_scale(self) -> None:
-        if self._normal_window_size is None or self._normal_window_pixels is None:
-            self._remember_normal_size()
-        if self._normal_window_pixels is None:
-            return
-        normal_w, normal_h = self._normal_window_pixels
-        width = self.root.winfo_width()
-        height = self.root.winfo_height()
-        if width <= 0 or height <= 0:
-            return
-        factor = min(width / normal_w, height / normal_h, 2.0)
-        self._apply_widget_scale(max(1.0, factor))
-
-    def _restore_normal_scale(self) -> None:
-        self._restoring_normal = True
-        try:
-            self._apply_widget_scale(1.0)
-            if self._normal_window_size is not None:
-                width, height = self._normal_window_size
-                self.root.geometry(f"{width}x{height}")
-            self.root.update_idletasks()
-        finally:
-            self._restoring_normal = False
-        self._position_header_separator()
-
-    def _collect_content_padding(self) -> None:
-        self._padding_base = {}
-
-        def visit(widget) -> None:
-            if not isinstance(widget, ctk.CTkBaseClass):
-                return
-            manager = None
-            info = {}
-            for candidate in ("pack", "grid"):
-                try:
-                    found = getattr(widget, f"{candidate}_info")()
-                except tk.TclError:
-                    continue
-                if found:
-                    manager = candidate
-                    info = found
-                    break
-            if manager is not None:
-                self._padding_base[widget] = (
-                    manager,
-                    {
-                        key: info.get(key, 0)
-                        for key in ("padx", "pady", "ipadx", "ipady")
-                    },
-                )
-            for child in widget.winfo_children():
-                visit(child)
-
-        visit(self.content)
-
-    def _scale_content_padding(self, factor: float) -> None:
-        if self._padding_base is None:
-            self._collect_content_padding()
-        for widget, (manager, base) in self._padding_base.items():
-            options = {
-                key: self._scale_padding_value(value, factor)
-                for key, value in base.items()
-            }
-            try:
-                if manager == "pack":
-                    widget.pack_configure(**options)
-                else:
-                    widget.grid_configure(**options)
-            except tk.TclError:
-                pass
-
-    def _scale_padding_value(self, value, factor: float):
-        if isinstance(value, (tuple, list)):
-            return tuple(self._scale_padding_value(item, factor) for item in value)
-        return int(round(float(value) * factor))
-
-    def _apply_widget_scale(self, factor: float) -> None:
-        factor = max(1.0, min(2.0, factor))
-        if abs(factor - self._window_scale) < 0.001:
-            return
-        self._window_scale = factor
-        ctk.set_widget_scaling(factor)
-        self._scale_content_padding(factor)
-        self.root.update_idletasks()
-        self._position_header_separator()
+        if state in ("normal", "zoomed"):
+            self._content_fit_job = self.root.after(120, self._fit_content)
 
     def _position_header_separator(self) -> None:
         separator = getattr(self, "header_separator", None)
@@ -524,19 +390,28 @@ class Gui:
         self._build_trackers_section(content)
         content.place(x=24, y=18)
 
-    def _fit_content_width(self) -> None:
+    def _fit_content(self) -> None:
         self._content_fit_job = None
         if self._closed:
             return
         dpi = self.root._get_window_scaling()
-        margin = round(24 * dpi * self._window_scale)
-        top = round(18 * dpi * self._window_scale)
+        margin = round(24 * dpi)
+        top = round(18 * dpi)
         width = max(1, self.root.winfo_width() - 2 * margin)
-        bounds = (margin, top, width)
+        # Keep the familiar compact layout in a normal window.  A maximized
+        # window has enough extra height to spread the rows without shrinking
+        # any controls below their requested size.
+        height = self.content.winfo_reqheight()
+        if self.root.state() == "zoomed":
+            height = max(height, self.root.winfo_height() - 2 * top)
+        height = max(1, height)
+        bounds = (margin, top, width, height)
         if bounds != getattr(self, "_content_bounds", None):
             self._content_bounds = bounds
             # Use Tk pixel coordinates; CTk's place wrapper would scale them again.
-            tk.Place.place_configure(self.content, x=margin, y=top, width=width)
+            tk.Place.place_configure(
+                self.content, x=margin, y=top, width=width, height=height
+            )
 
     def _card(self, parent: ctk.CTkBaseClass) -> ctk.CTkFrame:
         return ctk.CTkFrame(
@@ -553,7 +428,7 @@ class Gui:
     ) -> None:
         name, low, high, step = (POS_AXES if kind == "pos" else ROT_AXES)[index]
         row = ctk.CTkFrame(parent, fg_color="transparent")
-        row.pack(fill="x", pady=0)
+        row.pack(fill="x", pady=0, expand=True)
         ctk.CTkLabel(
             row, text=name, width=46, anchor="w", font=self.font_tiny, text_color=TEXT
         ).pack(side="left")
@@ -667,7 +542,7 @@ class Gui:
         ).pack(side="right", padx=(0, 6))
 
         body = ctk.CTkFrame(card, fg_color="transparent")
-        body.pack(fill="x", padx=6, pady=(0, 6))
+        body.pack(fill="both", expand=True, padx=6, pady=(0, 6))
         for title, kind in (
             ("Position (cm)", "pos"),
             ("Rotation (°)", "rot"),
@@ -698,12 +573,14 @@ class Gui:
 
     def _build_trackers_section(self, parent: ctk.CTkBaseClass) -> None:
         card = self._card(parent)
-        card.pack(fill="x")
+        card.pack(fill="both", expand=True)
         grid = ctk.CTkFrame(card, fg_color="transparent")
-        grid.pack(fill="x", padx=8, pady=(2, 8))
+        grid.pack(fill="both", expand=True, padx=8, pady=(2, 8))
         for column in range(4):
             grid.grid_columnconfigure(column, weight=1, uniform="role")
         grid.grid_rowconfigure(0, minsize=42)
+        grid.grid_rowconfigure(1, weight=1)
+        grid.grid_rowconfigure(2, weight=1)
 
         left = ctk.CTkFrame(grid, fg_color="transparent")
         left.grid(
