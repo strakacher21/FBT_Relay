@@ -17,7 +17,7 @@ ___
 </p>
 
 
-FBT Relay applies per-tracker position and rotation offsets to SlimeVR trackers inside a forked SlimeVR SteamVR driver. The original `human://...` trackers stay in place — there are no `fbtrelay://` proxy trackers on the live path. **Calibration works in any pose** — sitting, lying down, or standing — without holding a T-pose.
+FBT Relay applies per-tracker position and rotation offsets to SlimeVR trackers directly in their SteamVR driver. Offsets act on SlimeVR's `human://...` devices, without separate proxy trackers. **Calibration works in any pose** — sitting, lying down, or standing — without holding a T-pose.
 
 # Download
 
@@ -35,11 +35,11 @@ FBT Relay applies per-tracker position and rotation offsets to SlimeVR trackers 
 
 If SteamVR is installed after FBT Relay, run `FBT_Relay.exe install-integration`.
 
-**Takeover driver (current build)** — from the repository, run `.\tools\install_slimevr_takeover.ps1` (add `-RestartSteamVR` if SteamVR is running). The script backs up the original SlimeVR driver and switches FBT Relay to takeover mode. Roll back with `.\tools\restore_slimevr_takeover.ps1 -RestartSteamVR`. A SlimeVR update may replace its driver — rerun the install script afterwards.
+**SteamVR driver integration** — from a repository checkout, run `.\tools\install_slimevr_takeover.ps1` (add `-RestartSteamVR` if SteamVR is running). It installs the FBT Relay driver and tracker render model and backs up SlimeVR's original driver. Restore the stock setup with `.\tools\restore_slimevr_takeover.ps1 -RestartSteamVR`. Re-run the install script after a SlimeVR update replaces its driver.
 
 # How it works
 
 - Roles: `WAIST`, `CHEST`, `LEFT_FOOT`, `RIGHT_FOOT`, `LEFT_KNEE`, `RIGHT_KNEE`, `LEFT_ELBOW`, `RIGHT_ELBOW`.
-- GUI offsets (`custom_offsets.json`) are read by the forked SlimeVR driver and applied live to the original trackers. The optional `body_offsets.json` and legacy profile offsets are not applied by the takeover driver yet.
-- The synthetic VRChat calibration T-pose always uses the built-in body proportions; importing proportions from SlimeVR is not required.
+- The **Trackers & Offsets** panel stores offsets in `%APPDATA%\vrcal\custom_offsets.json`. The driver reads this file and applies position and rotation offsets relative to the body's facing direction. `body_offsets.json` and profile offsets are not used.
+- For VRChat calibration the bridge sends a synthetic T-pose built from the built-in body proportions to the driver.
 - Trackers are drawn with SlimeVR's `tracker.gltf` model with baked studio shading. The original model, attribution, and licenses are in `third_party/slimevr/`.
