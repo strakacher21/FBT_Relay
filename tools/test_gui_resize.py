@@ -10,7 +10,6 @@ import time
 tmp = tempfile.mkdtemp(prefix="fbt-relay-gui-resize-test-")
 os.environ["APPDATA"] = os.path.join(tmp, "appdata")
 os.environ["VRCAL_CUSTOM_OFFSETS"] = os.path.join(tmp, "custom_offsets.json")
-os.environ["VRCAL_PROPORTIONS"] = os.path.join(tmp, "imported-proportions.json")
 
 import fbt_relay.gui as gui  # noqa: E402
 

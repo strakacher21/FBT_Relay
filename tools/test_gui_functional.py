@@ -9,19 +9,14 @@ import tempfile
 tmp = tempfile.mkdtemp(prefix="fbt-relay-gui-test-")
 os.environ["APPDATA"] = os.path.join(tmp, "appdata")
 os.environ["VRCAL_CUSTOM_OFFSETS"] = os.path.join(tmp, "custom_offsets.json")
-os.environ["VRCAL_PROPORTIONS"] = os.path.join(tmp, "imported-proportions.json")
 
 import fbt_relay.gui as gui  # noqa: E402
 
 
 def main() -> None:
-    source = os.path.join(os.path.dirname(os.path.dirname(__file__)), "fbt_relay", "default_body_proportions.json")
-    picked = os.path.join(tmp, "body-proportions.json")
-    shutil.copyfile(source, picked)
     app = gui.Gui()
     try:
         app.root.withdraw()
-        assert app.props_reset_button.cget("text") == "Reset"
         app.root.update()
 
         role = "LEFT_ELBOW"
@@ -54,22 +49,13 @@ def main() -> None:
 
         app._reset_all()
         assert app.data["offsets"]["WAIST"]["pos"][0] == 0.0
-        gui.filedialog.askopenfilename = lambda **kwargs: (
-            exported if kwargs.get("title") == "Import offset settings" else picked
-        )
+        gui.filedialog.askopenfilename = lambda **kwargs: exported
         gui.messagebox.showinfo = lambda *args, **kwargs: None
         gui.messagebox.showerror = lambda *args, **kwargs: None
         gui.messagebox.askyesno = lambda *args, **kwargs: True
         app._import_offsets()
         assert abs(app.data["offsets"]["WAIST"]["pos"][0] - 0.125) < 1e-9
         assert abs(float(app.pos_entries["WAIST"][0].get()) - 12.5) < 1e-6
-
-        app._import_proportions()
-        assert os.path.exists(app.proportions_path)
-        assert app.proportions_var.get() == "Imported"
-        app._reset_proportions()
-        assert not os.path.exists(app.proportions_path)
-        assert app.proportions_var.get() == "Built-in"
 
         app.pos_scales["WAIST"][0].set(49.5)
         app._nudge("WAIST", "pos", 0, 1.0)

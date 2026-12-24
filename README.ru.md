@@ -30,7 +30,6 @@ FBT Relay читает живые позы трекеров SlimeVR из SteamVR
 - [SteamVR](https://store.steampowered.com/app/250820/SteamVR/)
 - SlimeVR с включённым SteamVR-шарингом трекеров
 - VRChat с включёнными FBT, OSC, One Handed Calibration и IK Debug Logging
-- Экспорт пропорций тела из SlimeVR (настоятельно рекомендуется)
 
 # Установка
 
@@ -44,17 +43,17 @@ FBT Relay читает живые позы трекеров SlimeVR из SteamVR
 
 # Первый запуск
 
-1. В SlimeVR: **Body Proportions → Export proportions**.
-2. В FBT Relay нажми **Import…**, выбери `body-proportions.json` и включи используемые трекеры.
-3. Запусти SteamVR → SlimeVR → VRChat.
-4. В VRChat нажми **Calibrate** в любой позе. T-поза не нужна. Если позже начнёшь использовать локти, включи их в GUI и проверь руки.
+1. Запусти SteamVR → SlimeVR → VRChat и включи используемые трекеры в FBT Relay.
+2. В VRChat нажми **Calibrate** в любой позе. T-поза не нужна. Для калибровочной T-позы всегда используются встроенные пропорции тела — импорт пропорций из SlimeVR не требуется.
+3. Если позже начнёшь использовать локти, включи их в GUI и проверь руки.
 
 # Как это работает
 
 - Роли: `WAIST`, `CHEST`, `LEFT_FOOT`, `RIGHT_FOOT`, `LEFT_KNEE`, `RIGHT_KNEE`, `LEFT_ELBOW`, `RIGHT_ELBOW`.
-- Эталон калибровки строится из пропорций тела SlimeVR относительно HMD.
+- Эталон калибровки строится из встроенных пропорций тела относительно HMD; импорт пользовательских пропорций убран.
 - Мост читает позы в raw-пространстве OpenVR, передаёт их в `\\.\pipe\fbtrelay`, а драйвер публикует восемь прокси `fbtrelay://`. Неиспользуемые роли помечаются как disconnected.
-- Смещения GUI (`custom_offsets.json`) применяются вживую. Необязательный `body_offsets.json` помогает VRChat выбрать нужные трекеры. Пользовательские данные лежат в `%APPDATA%\vrcal`.
+- Смещения GUI (`custom_offsets.json`) применяются вживую прямо в форкнутом SteamVR-драйвере SlimeVR (`driver/slimevr_takeover`), без прокси-трекеров `fbtrelay://`. Установка/откат: `tools/install_slimevr_takeover.ps1` / `tools/restore_slimevr_takeover.ps1`. Текущий takeover-драйвер пока не применяет необязательный `body_offsets.json`. Пользовательские данные лежат в `%APPDATA%\vrcal`.
+- Трекеры рисуются моделью SlimeVR `tracker.gltf` (оригинал с атрибуцией лежит в `third_party/slimevr/`), сконвертированной для SteamVR в `driver/slimevr_takeover/resources/rendermodels/slimevr_tracker/`.
 
 # Сборка и релиз
 

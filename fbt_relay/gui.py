@@ -12,7 +12,6 @@ from typing import Dict
 import customtkinter as ctk
 
 from .config import TRACKER_ROLES, data_dir, load_settings, save_settings
-from .slimevr_model import load_proportions
 
 BG = "#15131C"
 CARD = "#211E2D"
@@ -137,12 +136,6 @@ class Gui:
         self.path = os.environ.get("VRCAL_CUSTOM_OFFSETS") or os.path.join(
             data_dir(), "custom_offsets.json"
         )
-        self.proportions_path = os.environ.get("VRCAL_PROPORTIONS") or os.path.join(
-            data_dir(), "body-proportions.json"
-        )
-        self.default_proportions_path = os.path.join(
-            os.path.dirname(__file__), "default_body_proportions.json"
-        )
         self.assets = os.path.join(os.path.dirname(__file__), "assets")
         self.icon_path = os.path.join(self.assets, "fbt_relay.ico")
 
@@ -165,8 +158,6 @@ class Gui:
 
         self.enabled_var = tk.BooleanVar(value=bool(self.data.get("enabled", True)))
         self.save_var = tk.StringVar(value="")
-        self.proportions_var = tk.StringVar(value="—")
-        self.props_note_var = tk.StringVar(value="")
         self.enabled_count_var = tk.StringVar(value="")
 
         self._settings = load_settings()
@@ -185,13 +176,11 @@ class Gui:
         self._build()
         self._load_all_roles()
         self._refresh_role_ui()
-        self._refresh_proportions()
         self.root.protocol("WM_DELETE_WINDOW", self._close)
         # A tag present only on the toplevel avoids handling every child Configure.
         self._resize_bindtag = f"FbtRelayRoot{id(self.root)}"
         self.root.bindtags((self._resize_bindtag,) + self.root.bindtags())
         self.root.bind_class(self._resize_bindtag, "<Configure>", self._on_root_configure)
-        self.root.after(250, self._position_header_separator)
         self.root.after(300, self._center_window)
         self.root.after(120, self._style_titlebar)
 
@@ -321,16 +310,6 @@ class Gui:
         state = self.root.state()
         if state in ("normal", "zoomed"):
             self._content_fit_job = self.root.after(120, self._fit_content)
-
-    def _position_header_separator(self) -> None:
-        separator = getattr(self, "header_separator", None)
-        left = getattr(self, "header_left", None)
-        right = getattr(self, "header_right", None)
-        if separator is None or left is None or right is None:
-            return
-        y = min(left.winfo_y(), right.winfo_y())
-        height = max(left.winfo_height(), right.winfo_height())
-        separator.place_configure(relx=0.5, y=y, height=height, anchor="n")
 
     # -- data -------------------------------------------------------------
     def _load_file(self) -> dict:
@@ -582,34 +561,11 @@ class Gui:
         grid.grid_rowconfigure(1, weight=1)
         grid.grid_rowconfigure(2, weight=1)
 
-        left = ctk.CTkFrame(grid, fg_color="transparent")
-        left.grid(
-            row=0,
-            column=0,
-            columnspan=2,
-            sticky="ew",
-            padx=(4, 4),
-            pady=(6, 6),
-        )
-        ctk.CTkLabel(
-            left, text="Proportions", font=self.font_section, text_color=MUTED
-        ).pack(side="left")
-        left_controls = ctk.CTkFrame(left, fg_color="transparent")
-        left_controls.pack(side="left", padx=(8, 0))
-        self._toolbar_button(
-            left_controls, "Import…", self._import_proportions
-        ).pack(side="left")
-        self.props_reset_button = self._toolbar_button(
-            left_controls, "Reset", self._reset_proportions
-        )
-        self.props_reset_button.pack(side="left", padx=(4, 0))
-        self.header_left = left
-
         right = ctk.CTkFrame(grid, fg_color="transparent")
         right.grid(
             row=0,
-            column=2,
-            columnspan=2,
+            column=0,
+            columnspan=4,
             sticky="ew",
             padx=(4, 4),
             pady=(6, 6),
@@ -647,15 +603,6 @@ class Gui:
             font=self.font_small,
         ).pack(side="left", padx=(6, 0))
         self.header_right = right
-
-        self.header_separator = tk.Frame(
-            grid,
-            width=1,
-            bg=BORDER,
-            highlightthickness=0,
-            bd=0,
-        )
-        self.header_separator.place(relx=0.5, y=6, height=30, anchor="n")
 
         for index, role in enumerate(ROLE_ORDER):
             role_card = self._role_card(grid, role)
@@ -769,62 +716,6 @@ class Gui:
             messagebox.showerror(APP_TITLE, f"Could not save tracker roles: {exc}")
         self._settings = load_settings()
         self._refresh_role_ui()
-
-    # -- proportions ------------------------------------------------------
-    def _refresh_proportions(self) -> None:
-        imported = load_proportions(self.proportions_path) is not None
-        default = False
-        if not imported:
-            default = load_proportions(self.default_proportions_path) is not None
-        if imported:
-            self.proportions_var.set("Imported")
-            self.props_reset_button.configure(state="normal")
-        elif default:
-            self.proportions_var.set("Built-in")
-            self.props_reset_button.configure(state="disabled")
-        else:
-            self.proportions_var.set("Not found")
-            self.props_reset_button.configure(state="disabled")
-
-    def _import_proportions(self) -> None:
-        path = filedialog.askopenfilename(
-            title="Select SlimeVR body-proportions.json",
-            filetypes=[("SlimeVR proportions", "*.json"), ("All files", "*.*")],
-        )
-        if not path:
-            return
-        if load_proportions(path) is None:
-            messagebox.showerror(
-                APP_TITLE,
-                "The file does not contain SlimeVR proportions (skeletonParts missing).",
-            )
-            return
-        try:
-            with open(path, encoding="utf-8") as fh:
-                raw = fh.read()
-            os.makedirs(os.path.dirname(self.proportions_path), exist_ok=True)
-            tmp = self.proportions_path + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as fh:
-                fh.write(raw)
-            os.replace(tmp, self.proportions_path)
-        except OSError as exc:
-            messagebox.showerror(APP_TITLE, f"Could not save proportions: {exc}")
-            return
-        self._refresh_proportions()
-        self.props_note_var.set("Restart SteamVR to apply.")
-
-    def _reset_proportions(self) -> None:
-        if not messagebox.askyesno(APP_TITLE, "Reset to built-in proportions?"):
-            return
-        try:
-            os.remove(self.proportions_path)
-        except FileNotFoundError:
-            pass
-        except OSError as exc:
-            messagebox.showerror(APP_TITLE, f"Could not remove the file: {exc}")
-            return
-        self._refresh_proportions()
-        self.props_note_var.set("Restart SteamVR to apply.")
 
     # -- offsets import / export ------------------------------------------
     @staticmethod

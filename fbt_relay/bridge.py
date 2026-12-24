@@ -14,19 +14,32 @@ import openvr
 from .config import TRACKER_ROLES, data_dir, load_config, load_settings
 from .openvr_source import OpenVrSource
 from .osc import OscListener, OscSender, encode_message
+from .roles import DEFAULT_VRCHAT_INDEX
 from .slimevr_model import build_reference as build_slimevr_reference
 from .slimevr_model import load_proportions
 
 VRC_LOG_DIR = os.path.join(os.environ.get("USERPROFILE", ""), "AppData", "LocalLow", "VRChat", "VRChat")
 CALIBRATION_MARKERS = ("Calibrating trackers...", "Calibrate FBT and reload avatar")
 CALIBRATION_SECONDS = 6.0
+DEFAULT_DRIVER_RATE = 240.0
+MAX_DRIVER_RATE = 480.0
 
 
 class Bridge:
-    def __init__(self, rate: float = 72.0, host: str = "127.0.0.1", sink: str = "osc") -> None:
-        self.rate = max(10.0, min(144.0, rate))
+    def __init__(
+        self,
+        rate: float = DEFAULT_DRIVER_RATE,
+        host: str = "127.0.0.1",
+        sink: str = "osc",
+        takeover: bool = False,
+    ) -> None:
+        self.rate = max(10.0, min(MAX_DRIVER_RATE, rate))
         self.host = host
         self.sink = sink
+        # Takeover mode: live offsets are applied inside the forked SlimeVR
+        # OpenVR driver.  This bridge only keeps the old proxy driver idle and
+        # feeds it the synthetic T-pose during VRChat calibration.
+        self.takeover = bool(takeover) and sink == "driver"
         # Driver poses are interpreted in raw tracking space; SteamVR applies the
         # standing/seated zero pose (and OVRAS Space Drag) exactly once.  Reading
         # the source in Standing space and forwarding it to the driver would apply
@@ -54,9 +67,6 @@ class Bridge:
         self.calibration_until = 0.0
         self.use_synthetic_tpose = os.environ.get("VRCAL_CALIB_TPOSE", "1") == "1"
         self.tpose_mode = os.environ.get("VRCAL_TPOSE_MODE", "canonical")
-        self.proportions_path = os.environ.get(
-            "VRCAL_PROPORTIONS", os.path.join(data_dir(), "body-proportions.json")
-        )
         self.default_proportions_path = os.path.join(
             os.path.dirname(__file__), "default_body_proportions.json"
         )
@@ -333,24 +343,21 @@ class Bridge:
         return self._body_offsets
 
     def _load_model_reference(self) -> bool:
-        """Build the calibration reference from SlimeVR's body proportions.
+        """Build the calibration reference from the bundled body proportions.
 
         The reference is the virtual-tracker T-pose SlimeVR would compute for
         this body, not a snapshot of live tracking.  Optional per-role offsets
         are added to both the reference and live poses, so they only bias
         VRChat's device selection and cancel out of the body mapping.
+
+        FBT Relay deliberately always uses the bundled proportions; importing
+        the user's SlimeVR proportions was removed.
         """
-        proportions = None
-        source_path = ""
-        for path in (self.proportions_path, self.default_proportions_path):
-            proportions = load_proportions(path)
-            if proportions is not None:
-                source_path = path
-                break
+        source_path = self.default_proportions_path
+        proportions = load_proportions(source_path)
         if proportions is None:
             print(
-                "[calib] no usable body proportions; "
-                f"expected {self.proportions_path} or {self.default_proportions_path}"
+                f"[calib] no usable built-in body proportions: expected {self.default_proportions_path}"
             )
             return False
         try:
@@ -365,9 +372,9 @@ class Bridge:
         self._abs_offsets_hmd = offsets
         self._abs_rotations = rotations
         self._canonical_roles = roles
-        self._reference_source = "slimevr_body_proportions"
+        self._reference_source = "builtin_body_proportions"
         print(
-            f"[calib] reference built from SlimeVR body proportions: "
+            f"[calib] reference built from built-in body proportions: "
             f"{source_path} ({len(roles)} roles)"
         )
         return True
@@ -747,9 +754,9 @@ class Bridge:
                     try:
                         import json
 
-                        with open(self.proportions_path, encoding="utf-8") as fh:
+                        with open(self.default_proportions_path, encoding="utf-8") as fh:
                             self._proportions = json.load(fh)
-                        print(f"[calib] body proportions loaded from {self.proportions_path}")
+                        print(f"[calib] built-in body proportions loaded from {self.default_proportions_path}")
                     except Exception as exc:  # noqa: BLE001
                         print(f"[calib] cannot load proportions ({exc}); falling back to avatar model")
                         self._proportions = {}
@@ -865,7 +872,16 @@ class Bridge:
                         self._next_pipe_try = now_pipe + 1.0
 
                 if self.sink == "driver":
-                    if (
+                    if self.takeover:
+                        in_calibration = self.force_tpose or (
+                            self.use_synthetic_tpose and time.monotonic() < self.calibration_until
+                        )
+                        if in_calibration:
+                            # The forked SlimeVR driver applies these matrices
+                            # to the original human:// trackers.  They use the
+                            # fixed slot order of the pipe protocol.
+                            self._send_calibration_tpose(DEFAULT_VRCHAT_INDEX)
+                    elif (
                         (self.force_tpose or self.use_synthetic_tpose and time.monotonic() < self.calibration_until)
                         and self._send_calibration_tpose(index)
                     ):

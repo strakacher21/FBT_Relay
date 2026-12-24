@@ -21,6 +21,7 @@ DATA_DIR = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming"
 MANIFEST_PATH = DATA_DIR / "fbtrelay.vrmanifest"
 INTEGRATION_LOG = DATA_DIR / "integration.log"
 PORTABLE_FLAG_NAME = "portable.flag"
+TAKEOVER_STATE_PATH = DATA_DIR / "takeover_backup" / "state.json"
 
 
 def _log(message: str) -> None:
@@ -379,10 +380,15 @@ def install_integration(quiet: bool = False) -> Dict[str, Any]:
     """Register both the SteamVR driver and the autostart manifest."""
     results: Dict[str, Any] = {}
     errors: list[str] = []
-    try:
-        results["driver"] = register_driver()
-    except Exception as exc:  # noqa: BLE001 - report both integration parts
-        errors.append(f"driver: {exc}")
+    if TAKEOVER_STATE_PATH.is_file():
+        # In takeover mode the forked SlimeVR driver publishes the original
+        # trackers.  A second fbtrelay:// driver must not consume the pipe.
+        results["driver"] = {"driver": "slimevr-takeover", "registered": False}
+    else:
+        try:
+            results["driver"] = register_driver()
+        except Exception as exc:  # noqa: BLE001 - report both integration parts
+            errors.append(f"driver: {exc}")
     try:
         results["autostart"] = register_for_current_install(quiet=True)
     except Exception as exc:  # noqa: BLE001

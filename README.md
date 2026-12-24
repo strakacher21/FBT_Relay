@@ -30,7 +30,6 @@ FBT Relay reads live SlimeVR tracker poses from SteamVR (OpenVR) and publishes p
 - [SteamVR](https://store.steampowered.com/app/250820/SteamVR/)
 - SlimeVR with SteamVR tracker sharing enabled
 - VRChat with FBT, OSC, One Handed Calibration, and IK Debug Logging enabled
-- A SlimeVR body-proportions export (strongly recommended)
 
 # Install
 
@@ -44,17 +43,17 @@ If SteamVR is installed after FBT Relay, run `FBT_Relay.exe install-integration`
 
 # First run
 
-1. In SlimeVR: **Body Proportions → Export proportions**.
-2. In FBT Relay: click **Import…**, choose `body-proportions.json`, and enable the trackers you use.
-3. Start SteamVR → SlimeVR → VRChat.
-4. In VRChat, press **Calibrate** in any pose. No T-pose is needed. If you start using elbows later, enable them in the GUI and check the arms.
+1. Start SteamVR → SlimeVR → VRChat and enable the trackers you use in FBT Relay.
+2. In VRChat, press **Calibrate** in any pose. No T-pose is needed. The synthetic calibration T-pose always uses the built-in body proportions — importing SlimeVR body proportions is no longer required.
+3. If you start using elbows later, enable them in the GUI and check the arms.
 
 # How it works
 
 - Roles: `WAIST`, `CHEST`, `LEFT_FOOT`, `RIGHT_FOOT`, `LEFT_KNEE`, `RIGHT_KNEE`, `LEFT_ELBOW`, `RIGHT_ELBOW`.
-- The calibration reference is built from your SlimeVR body proportions relative to the HMD.
+- The calibration reference is built from the built-in body proportions relative to the HMD; importing custom proportions has been removed.
 - The bridge reads poses in OpenVR raw space, writes them to `\\.\pipe\fbtrelay`, and the driver publishes eight `fbtrelay://` proxies. Unused roles are reported as disconnected.
-- GUI offsets (`custom_offsets.json`) apply live. Optional `body_offsets.json` only helps VRChat select the right trackers. User data stays in `%APPDATA%\vrcal`.
+- GUI offsets (`custom_offsets.json`) apply live inside the forked SlimeVR SteamVR driver (`driver/slimevr_takeover`), without `fbtrelay://` proxy trackers. Install/rollback: `tools/install_slimevr_takeover.ps1` / `tools/restore_slimevr_takeover.ps1`. The current takeover driver does not apply the optional `body_offsets.json` yet. User data stays in `%APPDATA%\vrcal`.
+- Trackers use the SlimeVR `tracker.gltf` model (the attributed original lives in `third_party/slimevr/`), converted for SteamVR under `driver/slimevr_takeover/resources/rendermodels/slimevr_tracker/`.
 
 # Build and release
 

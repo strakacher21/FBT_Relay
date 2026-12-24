@@ -6,7 +6,7 @@ import json
 import sys
 
 from . import __version__
-from .bridge import Bridge
+from .bridge import DEFAULT_DRIVER_RATE, Bridge
 from .calibrate import capture, solve_symmetry
 from .config import config_path, load_config, save_config
 from .openvr_source import OpenVrSource
@@ -37,12 +37,15 @@ def cmd_probe(args: argparse.Namespace) -> int:
 
 
 def cmd_bridge(args: argparse.Namespace) -> int:
+    rate = args.rate
+    if rate is None:
+        rate = 72.0 if args.source == "osc" else DEFAULT_DRIVER_RATE
     if args.source == "osc":
         from .osc_bridge import OscBridge
 
-        OscBridge(listen_port=args.listen_port, host=args.host, rate=args.rate, sink=args.sink).run()
+        OscBridge(listen_port=args.listen_port, host=args.host, rate=rate, sink=args.sink).run()
         return 0
-    bridge = Bridge(rate=args.rate, host=args.host, sink=args.sink)
+    bridge = Bridge(rate=rate, host=args.host, sink=args.sink, takeover=args.takeover)
     bridge.run()
     return 0
 
@@ -168,8 +171,18 @@ def build_parser() -> argparse.ArgumentParser:
     bridge.add_argument("--sink", choices=["osc", "driver"], default="osc",
                         help="where to send poses: osc (VRChat) or driver (FBT Relay OpenVR driver pipe)")
     bridge.add_argument("--listen-port", type=int, default=9100, help="OSC source port for --source osc")
-    bridge.add_argument("--rate", type=float, default=72.0, help="send rate for openvr source, Hz")
+    bridge.add_argument(
+        "--rate",
+        type=float,
+        default=None,
+        help=f"send rate, Hz (default: {DEFAULT_DRIVER_RATE:.0f} for openvr, 72 for osc)",
+    )
     bridge.add_argument("--host", default="127.0.0.1", help="OSC host (default 127.0.0.1)")
+    bridge.add_argument(
+        "--takeover",
+        action="store_true",
+        help="offsets are applied by the forked SlimeVR driver; keep proxies only for calibration",
+    )
     bridge.set_defaults(func=cmd_bridge)
 
     cal = sub.add_parser("calibrate", help="capture a T-pose and compute symmetry offsets")

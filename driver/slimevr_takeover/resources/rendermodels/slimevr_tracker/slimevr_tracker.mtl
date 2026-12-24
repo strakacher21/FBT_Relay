@@ -1,0 +1,9 @@
+# Converted from third_party/slimevr/tracker.gltf (SlimeVR, MIT/Apache-2.0).
+newmtl Case
+Ka 0.000000 0.000000 0.000000
+Kd 0.603921 0.125488 1.000000
+Ks 0.080000 0.080000 0.080000
+Ns 36.000000
+d 1.000000
+illum 2
+map_Kd slimevr_tracker.png
