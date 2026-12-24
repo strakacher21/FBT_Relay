@@ -17,7 +17,7 @@ ___
 </p>
 
 
-FBT Relay читает живые позы трекеров SlimeVR из SteamVR (OpenVR) и публикует прокси-трекеры FBT через собственный драйвер SteamVR. **Калибровка работает в любой позе** — сидя, лёжа или стоя, без T-позы.
+FBT Relay применяет позиционные и поворотные смещения к трекерам SlimeVR прямо внутри форкнутого SteamVR-драйвера SlimeVR. Оригинальные трекеры `human://...` остаются на месте — прокси-трекеров `fbtrelay://` на живом пути нет. **Калибровка работает в любой позе** — сидя, лёжа или стоя, без T-позы.
 
 # Скачать
 
@@ -34,10 +34,11 @@ FBT Relay читает живые позы трекеров SlimeVR из SteamVR
 
 Если SteamVR установлен позже FBT Relay, выполни `FBT_Relay.exe install-integration`.
 
+**Takeover-драйвер (текущая сборка)** — из репозитория запусти `.\tools\install_slimevr_takeover.ps1` (добавь `-RestartSteamVR`, если SteamVR запущен). Скрипт сохранит бэкап оригинального драйвера SlimeVR и переключит FBT Relay в takeover-режим. Откат: `.\tools\restore_slimevr_takeover.ps1 -RestartSteamVR`. Обновление SlimeVR может заменить его драйвер — после него запусти install-скрипт снова.
+
 # Как это работает
 
 - Роли: `WAIST`, `CHEST`, `LEFT_FOOT`, `RIGHT_FOOT`, `LEFT_KNEE`, `RIGHT_KNEE`, `LEFT_ELBOW`, `RIGHT_ELBOW`.
-- Эталон калибровки строится из встроенных пропорций тела относительно HMD; импорт пользовательских пропорций убран.
-- Мост читает позы в raw-пространстве OpenVR, передаёт их в `\\.\pipe\fbtrelay`, а драйвер публикует восемь прокси `fbtrelay://`. Неиспользуемые роли помечаются как disconnected.
-- Смещения GUI (`custom_offsets.json`) применяются вживую прямо в форкнутом SteamVR-драйвере SlimeVR (`driver/slimevr_takeover`), без прокси-трекеров `fbtrelay://`. Установка/откат: `tools/install_slimevr_takeover.ps1` / `tools/restore_slimevr_takeover.ps1`. Текущий takeover-драйвер пока не применяет необязательный `body_offsets.json`. Пользовательские данные лежат в `%APPDATA%\vrcal`.
-- Трекеры рисуются моделью SlimeVR `tracker.gltf` (оригинал с атрибуцией лежит в `third_party/slimevr/`), сконвертированной для SteamVR в `driver/slimevr_takeover/resources/rendermodels/slimevr_tracker/`.
+- Смещения GUI (`custom_offsets.json`) читает форкнутый драйвер SlimeVR и вживую применяет их к оригинальным трекерам. Необязательный `body_offsets.json` и старые профильные смещения takeover-драйвер пока не применяет.
+- Синтетическая T-поза для калибровки VRChat всегда строится по встроенным пропорциям тела; импортировать пропорции из SlimeVR не нужно.
+- Трекеры рисуются моделью SlimeVR `tracker.gltf` с запечённым студийным освещением. Оригинал модели, атрибуция и лицензии лежат в `third_party/slimevr/`.

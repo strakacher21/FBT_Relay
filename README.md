@@ -17,7 +17,7 @@ ___
 </p>
 
 
-FBT Relay reads live SlimeVR tracker poses from SteamVR (OpenVR) and publishes proxy FBT trackers through its own SteamVR driver. **Calibration works in any pose** — sitting, lying down, or standing — without holding a T-pose.
+FBT Relay applies per-tracker position and rotation offsets to SlimeVR trackers inside a forked SlimeVR SteamVR driver. The original `human://...` trackers stay in place — there are no `fbtrelay://` proxy trackers on the live path. **Calibration works in any pose** — sitting, lying down, or standing — without holding a T-pose.
 
 # Download
 
@@ -34,3 +34,12 @@ FBT Relay reads live SlimeVR tracker poses from SteamVR (OpenVR) and publishes p
 **From source** — `pip install -r requirements.txt`, then `python -m fbt_relay install-integration` and `python -m fbt_relay`.
 
 If SteamVR is installed after FBT Relay, run `FBT_Relay.exe install-integration`.
+
+**Takeover driver (current build)** — from the repository, run `.\tools\install_slimevr_takeover.ps1` (add `-RestartSteamVR` if SteamVR is running). The script backs up the original SlimeVR driver and switches FBT Relay to takeover mode. Roll back with `.\tools\restore_slimevr_takeover.ps1 -RestartSteamVR`. A SlimeVR update may replace its driver — rerun the install script afterwards.
+
+# How it works
+
+- Roles: `WAIST`, `CHEST`, `LEFT_FOOT`, `RIGHT_FOOT`, `LEFT_KNEE`, `RIGHT_KNEE`, `LEFT_ELBOW`, `RIGHT_ELBOW`.
+- GUI offsets (`custom_offsets.json`) are read by the forked SlimeVR driver and applied live to the original trackers. The optional `body_offsets.json` and legacy profile offsets are not applied by the takeover driver yet.
+- The synthetic VRChat calibration T-pose always uses the built-in body proportions; importing proportions from SlimeVR is not required.
+- Trackers are drawn with SlimeVR's `tracker.gltf` model with baked studio shading. The original model, attribution, and licenses are in `third_party/slimevr/`.
