@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import time
+import filecmp
 from pathlib import Path
 from typing import Any, Dict, Iterable, Optional
 
@@ -22,6 +23,8 @@ MANIFEST_PATH = DATA_DIR / "fbtrelay.vrmanifest"
 INTEGRATION_LOG = DATA_DIR / "integration.log"
 PORTABLE_FLAG_NAME = "portable.flag"
 TAKEOVER_STATE_PATH = DATA_DIR / "takeover_backup" / "state.json"
+TAKEOVER_DRIVER_BACKUP = DATA_DIR / "takeover_backup" / "driver_slimevr.dll"
+TAKEOVER_EXE_BACKUP = DATA_DIR / "takeover_backup" / "FBT_Relay.exe"
 
 
 def _log(message: str) -> None:
@@ -160,6 +163,138 @@ def _driver_dir(driver_dir: Optional[str | Path] = None) -> Path:
     return (_project_root() / "driver").resolve()
 
 
+def _takeover_driver_source() -> Path:
+    return _project_root() / "driver" / "slimevr_takeover" / "bin" / "win64" / "driver_slimevr.dll"
+
+
+def _takeover_render_model_source() -> Path:
+    return (
+        _project_root()
+        / "driver"
+        / "slimevr_takeover"
+        / "resources"
+        / "rendermodels"
+        / "slimevr_tracker"
+    )
+
+
+def _find_slimevr_driver_path() -> Optional[Path]:
+    """Find SlimeVR's SteamVR driver DLL from SteamVR's registered drivers."""
+    candidates: list[Path] = []
+    for entry in _read_openvr_paths().get("external_drivers") or []:
+        root = Path(str(entry))
+        candidates.append(root / "bin" / "win64" / "driver_slimevr.dll")
+        candidates.append(root / "driver_slimevr.dll")
+    try:
+        import winreg
+
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam") as key:
+            steam_path, _kind = winreg.QueryValueEx(key, "SteamPath")
+        if steam_path:
+            candidates.append(
+                Path(steam_path) / "steamapps" / "common" / "SlimeVR" / "bin" / "win64" / "driver_slimevr.dll"
+            )
+    except (OSError, ImportError):
+        pass
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def _files_equal(a: Path, b: Path) -> bool:
+    try:
+        return a.stat().st_size == b.stat().st_size and filecmp.cmp(a, b, shallow=False)
+    except OSError:
+        return False
+
+
+def _replace_file(source: Path, target: Path) -> bool:
+    """Copy source to target, also when SteamVR currently has the old DLL loaded."""
+    if _files_equal(source, target):
+        return False
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temp = target.with_name(target.name + ".fbtrelay-new")
+    shutil.copy2(source, temp)
+    try:
+        os.replace(temp, target)
+    except PermissionError:
+        # Windows allows renaming a loaded DLL even when it cannot be
+        # overwritten.  The running SteamVR keeps the old mapping until its
+        # next restart; the new DLL is at the real path for that launch.
+        old = target.with_name(target.name + ".fbtrelay-old")
+        if old.exists():
+            old.unlink()
+        os.replace(target, old)
+        os.replace(temp, target)
+    return True
+
+
+def install_takeover_driver() -> Dict[str, Any]:
+    """Install FBT Relay's SlimeVR-based driver and tracker render model."""
+    source_driver = _takeover_driver_source()
+    if not source_driver.is_file():
+        return {"installed": False, "reason": "takeover driver is not bundled with this install"}
+    driver_path = _find_slimevr_driver_path()
+    if driver_path is None:
+        raise FileNotFoundError("SlimeVR's SteamVR driver was not found; start SlimeVR once and retry")
+    slime_root = driver_path.parents[2]
+    render_model_destination = slime_root / "resources" / "rendermodels" / "slimevr_tracker"
+
+    TAKEOVER_STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    if not TAKEOVER_DRIVER_BACKUP.is_file():
+        shutil.copy2(driver_path, TAKEOVER_DRIVER_BACKUP)
+    binary, _arguments, _working_directory = _launch_spec()
+    if binary.is_file() and not TAKEOVER_EXE_BACKUP.is_file():
+        shutil.copy2(binary, TAKEOVER_EXE_BACKUP)
+
+    driver_changed = _replace_file(source_driver, driver_path)
+    source_model = _takeover_render_model_source()
+    if source_model.is_dir():
+        render_model_destination.mkdir(parents=True, exist_ok=True)
+        for item in source_model.iterdir():
+            if item.is_file():
+                shutil.copy2(item, render_model_destination / item.name)
+
+    state = {
+        "driver_path": str(driver_path),
+        "fbt_exe": str(binary),
+        "fbt_driver_dir": str(_driver_dir()),
+        "render_model_dir": str(render_model_destination),
+        "installed_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+    }
+    TAKEOVER_STATE_PATH.write_text(json.dumps(state, indent=2), encoding="utf-8")
+    _log(f"takeover driver installed: {driver_path} (changed={driver_changed})")
+    # FBT Relay uses the original SlimeVR device serials; any registered
+    # fbtrelay proxy driver (including a stale portable path) must not compete.
+    try:
+        remove_fbtrelay_driver_registrations()
+    except Exception as exc:  # noqa: BLE001
+        _log(f"takeover: could not unregister fbtrelay driver: {exc}")
+    return {
+        "installed": True,
+        "driver": str(driver_path),
+        "render_model": str(render_model_destination),
+        "changed": driver_changed,
+    }
+
+
+def restore_takeover_driver() -> Dict[str, Any]:
+    """Put SlimeVR's original driver back and remove FBT Relay's render model."""
+    if not TAKEOVER_STATE_PATH.is_file():
+        return {"restored": False, "reason": "no takeover state"}
+    state = _read_json(TAKEOVER_STATE_PATH)
+    driver_path = Path(str(state.get("driver_path") or ""))
+    restored = False
+    if TAKEOVER_DRIVER_BACKUP.is_file() and str(driver_path) not in ("", "."):
+        restored = _replace_file(TAKEOVER_DRIVER_BACKUP, driver_path)
+    render_model_dir = Path(str(state.get("render_model_dir") or ""))
+    if render_model_dir.name == "slimevr_tracker" and render_model_dir.is_dir():
+        shutil.rmtree(render_model_dir, ignore_errors=True)
+    _log(f"takeover driver restored: {driver_path} (changed={restored})")
+    return {"restored": True, "driver": str(driver_path), "changed": restored}
+
+
 def register_driver(driver_dir: Optional[str | Path] = None) -> Dict[str, Any]:
     driver = _driver_dir(driver_dir)
     if not (driver / "driver.vrdrivermanifest").is_file():
@@ -213,6 +348,22 @@ def unregister_driver(driver_dir: Optional[str | Path] = None) -> Dict[str, Any]
         details = (result.stderr or result.stdout or "").strip()
         raise RuntimeError(f"vrpathreg removedriver failed ({result.returncode}): {details}")
     return {"driver": str(driver), "removed": True}
+
+
+def remove_fbtrelay_driver_registrations() -> list[str]:
+    """Remove all registered fbtrelay proxy drivers, including stale paths."""
+    entries = [str(entry) for entry in (_read_openvr_paths().get("external_drivers") or [])]
+    if not entries:
+        return []
+    vrpathreg = _find_vrpathreg()
+    removed: list[str] = []
+    for entry in entries:
+        if not _looks_like_fbtrelay_driver(Path(entry)):
+            continue
+        result = _run_vrpathreg(vrpathreg, "removedriver", entry)
+        if result.returncode == 0:
+            removed.append(entry)
+    return removed
 
 
 def _launch_spec() -> tuple[Path, str, Path]:
@@ -380,7 +531,13 @@ def install_integration(quiet: bool = False) -> Dict[str, Any]:
     """Register both the SteamVR driver and the autostart manifest."""
     results: Dict[str, Any] = {}
     errors: list[str] = []
-    if TAKEOVER_STATE_PATH.is_file():
+    if _takeover_driver_source().is_file():
+        try:
+            results["takeover"] = install_takeover_driver()
+            results["driver"] = {"driver": "slimevr", "registered": True}
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"takeover: {exc}")
+    elif TAKEOVER_STATE_PATH.is_file():
         # In takeover mode the forked SlimeVR driver publishes the original
         # trackers.  A second fbtrelay:// driver must not consume the pipe.
         results["driver"] = {"driver": "slimevr-takeover", "registered": False}
@@ -410,6 +567,10 @@ def remove_integration(quiet: bool = False) -> Dict[str, Any]:
     """Remove this copy's driver and autostart registration (keep user data)."""
     results: Dict[str, Any] = {}
     errors: list[str] = []
+    try:
+        results["takeover"] = restore_takeover_driver()
+    except Exception as exc:  # noqa: BLE001
+        errors.append(f"takeover restore: {exc}")
     try:
         results["driver"] = unregister_driver()
     except Exception as exc:  # noqa: BLE001

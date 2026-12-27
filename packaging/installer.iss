@@ -48,8 +48,9 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 
 [Files]
 Source: "{#AppExeName}"; DestDir: "{app}"; Flags: ignoreversion
-Source: "driver\driver.vrdrivermanifest"; DestDir: "{app}\driver"; Flags: ignoreversion
-Source: "driver\bin\win64\driver_fbtrelay.dll"; DestDir: "{app}\driver\bin\win64"; Flags: ignoreversion
+Source: "driver\slimevr_takeover\bin\win64\driver_slimevr.dll"; DestDir: "{app}\driver\slimevr_takeover\bin\win64"; Flags: ignoreversion
+Source: "driver\slimevr_takeover\resources\rendermodels\slimevr_tracker\*"; DestDir: "{app}\driver\slimevr_takeover\resources\rendermodels\slimevr_tracker"; Flags: ignoreversion
+Source: "third_party\slimevr\*"; DestDir: "{app}\third_party\slimevr"; Flags: ignoreversion
 Source: "README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "README.ru.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "fbt_relay_screenshot.png"; DestDir: "{app}"; Flags: ignoreversion

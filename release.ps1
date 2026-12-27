@@ -53,11 +53,17 @@ $portableDir = Join-Path $releaseRoot $portableName
 if (Test-Path -LiteralPath $portableDir) {
     Remove-Item -LiteralPath $portableDir -Recurse -Force
 }
-New-Item -ItemType Directory -Path (Join-Path $portableDir "driver\bin\win64") -Force | Out-Null
+New-Item -ItemType Directory -Path (Join-Path $portableDir "driver\slimevr_takeover\bin\win64") -Force | Out-Null
 
 Copy-Item -LiteralPath (Join-Path $root "FBT_Relay.exe") -Destination $portableDir
-Copy-Item -LiteralPath (Join-Path $root "driver\driver.vrdrivermanifest") -Destination (Join-Path $portableDir "driver")
-Copy-Item -LiteralPath (Join-Path $root "driver\bin\win64\driver_fbtrelay.dll") -Destination (Join-Path $portableDir "driver\bin\win64")
+Copy-Item -LiteralPath (Join-Path $root "driver\slimevr_takeover\bin\win64\driver_slimevr.dll") -Destination (Join-Path $portableDir "driver\slimevr_takeover\bin\win64")
+$renderModelSource = Join-Path $root "driver\slimevr_takeover\resources\rendermodels\slimevr_tracker"
+$renderModelDestination = Join-Path $portableDir "driver\slimevr_takeover\resources\rendermodels\slimevr_tracker"
+New-Item -ItemType Directory -Path $renderModelDestination -Force | Out-Null
+Copy-Item -Path (Join-Path $renderModelSource "*") -Destination $renderModelDestination -Force
+$thirdPartyDestination = Join-Path $portableDir "third_party\slimevr"
+New-Item -ItemType Directory -Path $thirdPartyDestination -Force | Out-Null
+Copy-Item -Path (Join-Path $root "third_party\slimevr\*") -Destination $thirdPartyDestination -Force
 Copy-Item -LiteralPath (Join-Path $root "README.md") -Destination $portableDir
 Copy-Item -LiteralPath (Join-Path $root "README.ru.md") -Destination $portableDir
 Copy-Item -LiteralPath (Join-Path $root "fbt_relay_screenshot.png") -Destination $portableDir
@@ -66,16 +72,18 @@ $portableReadme = @(
     "FBT Relay Portable $version",
     "",
     "1. Extract the whole folder to a permanent writable location.",
-    "2. Run FBT_Relay.exe. On the first normal launch it registers the bundled",
-    "   SteamVR driver and the autostart entry for its current location.",
+    "2. Run FBT_Relay.exe. On the first normal launch it installs the FBT Relay",
+    "   SteamVR driver, copies the tracker model and registers the autostart entry",
+    "   for its current location. The original SlimeVR driver is backed up.",
     "3. SteamVR, SlimeVR (with SteamVR tracker sharing) and VRChat are required.",
-    "   Import your own SlimeVR body proportions in the FBT Relay window.",
+    "   Restart SteamVR after the first launch if it was already running.",
     "",
     "If you move the folder, open FBT_Relay.exe from the new location again.",
     "If SteamVR was not installed yet, run this after installing SteamVR:",
     "    FBT_Relay.exe install-integration",
     "",
-    "To remove the integration without deleting user settings:",
+    "To restore SlimeVR's original driver and remove the integration without",
+    "deleting user settings:",
     "    FBT_Relay.exe remove-integration",
     "",
     "Detailed instructions: README.md (English) / README.ru.md (Russian)",

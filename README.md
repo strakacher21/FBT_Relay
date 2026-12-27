@@ -27,15 +27,13 @@ FBT Relay applies per-tracker position and rotation offsets to SlimeVR trackers 
 
 # Install
 
-**Installer** — run `FBT_Relay-Setup-<version>.exe`. It installs per-user into `%LOCALAPPDATA%\Programs\FBT Relay`, creates shortcuts, registers the bundled SteamVR driver and autostart, and adds an uninstaller. Uninstalling keeps user data in `%APPDATA%\vrcal`.
+**Installer** — run `FBT_Relay-Setup-<version>.exe`. It installs per-user into `%LOCALAPPDATA%\Programs\FBT Relay`, creates shortcuts, installs the FBT Relay SteamVR driver and tracker render model (backing up SlimeVR's original driver), registers autostart, and adds an uninstaller. Uninstalling restores the original SlimeVR driver and keeps user data in `%APPDATA%\vrcal`.
 
-**Portable** — extract the entire `FBT_Relay-Portable-<version>.zip` and run `FBT_Relay.exe`. On the first normal launch it registers the bundled driver and SteamVR autostart for its current folder. If you move the folder, run the exe again. Remove the integration with `FBT_Relay.exe remove-integration`.
+**Portable** — extract the entire `FBT_Relay-Portable-<version>.zip` and run `FBT_Relay.exe`. On the first normal launch it installs the FBT Relay SteamVR driver and tracker render model, and registers SteamVR autostart for its current folder. If you move the folder, run the exe again. `FBT_Relay.exe remove-integration` restores the original SlimeVR driver and removes the integration.
 
 **From source** — `pip install -r requirements.txt`, then `python -m fbt_relay install-integration` and `python -m fbt_relay`.
 
-If SteamVR is installed after FBT Relay, run `FBT_Relay.exe install-integration`.
-
-**SteamVR driver integration** — from a repository checkout, run `.\tools\install_slimevr_takeover.ps1` (add `-RestartSteamVR` if SteamVR is running). It installs the FBT Relay driver and tracker render model and backs up SlimeVR's original driver. Restore the stock setup with `.\tools\restore_slimevr_takeover.ps1 -RestartSteamVR`. Re-run the install script after a SlimeVR update replaces its driver.
+If SteamVR or SlimeVR is installed after FBT Relay, run `FBT_Relay.exe install-integration`; for the portable build, launch `FBT_Relay.exe` again. Restart SteamVR after installing the driver if it was already running. After a SlimeVR update, run `FBT_Relay.exe install-integration` (or launch the portable exe) to reinstall the FBT Relay driver.
 
 # How it works
 
