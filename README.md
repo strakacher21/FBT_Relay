@@ -35,6 +35,12 @@ FBT Relay applies per-tracker position and rotation offsets to SlimeVR trackers 
 
 If SteamVR or SlimeVR is installed after FBT Relay, run `FBT_Relay.exe install-integration`; for the portable build, launch `FBT_Relay.exe` again. Restart SteamVR after installing the driver if it was already running. After a SlimeVR update, run `FBT_Relay.exe install-integration` (or launch the portable exe) to reinstall the FBT Relay driver.
 
+# Window and tray
+
+FBT Relay starts in its normal window. Closing the window (X) hides it to the notification area and keeps the application running. Double-click the tray icon or choose **Open FBT Relay** to restore the window. Choose **Exit** in the tray menu to quit completely; offsets are saved when the window is hidden or the app exits.
+
+The **Language** selector in the top bar switches the desktop window, tray menu, and SteamVR overlay between English (default) and Russian. The choice is saved in `%APPDATA%\vrcal\settings.json`.
+
 # How it works
 
 - Roles: `WAIST`, `CHEST`, `LEFT_FOOT`, `RIGHT_FOOT`, `LEFT_KNEE`, `RIGHT_KNEE`, `LEFT_ELBOW`, `RIGHT_ELBOW`.

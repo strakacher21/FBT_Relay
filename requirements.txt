@@ -1,4 +1,5 @@
 openvr
 Pillow
+pystray>=0.19.5
 customtkinter>=6.0.0
 psutil

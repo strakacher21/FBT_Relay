@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import queue
 import sys
 import time
 import tkinter as tk
@@ -10,8 +11,15 @@ from tkinter import filedialog, messagebox
 from typing import Dict
 
 import customtkinter as ctk
+from PIL import Image
+
+try:
+    import pystray
+except Exception:  # noqa: BLE001 - the app still opens without a tray backend
+    pystray = None
 
 from .config import TRACKER_ROLES, data_dir, load_settings, save_settings
+from .i18n import LANGUAGES, normalize_language, tr
 
 BG = "#15131C"
 CARD = "#211E2D"
@@ -27,7 +35,9 @@ LABEL = "#C4BED8"
 TRACK_INACTIVE = "#4D4864"
 APP_TITLE = "FBT Relay"
 FONT_FAMILY = "Manrope"
-FONT_FAMILY_SEMIBOLD = "Manrope SemiBold"
+# The bundled SemiBold face has no Cyrillic glyphs and Windows falls back to a
+# different font for Russian. Use the full Manrope family for both languages.
+FONT_FAMILY_SEMIBOLD = FONT_FAMILY
 # SlimeVR's saved normal window bounds, used as the startup size.
 NORMAL_WIDTH = 1306
 NORMAL_HEIGHT = 727
@@ -63,6 +73,7 @@ ROT_AXES = [
     ("Yaw", -180.0, 180.0, 1.0),
     ("Roll", -90.0, 90.0, 1.0),
 ]
+LANGUAGE_BY_LABEL = {label: code for code, label in LANGUAGES.items()}
 
 
 class ThinTrackSlider(ctk.CTkSlider):
@@ -143,6 +154,9 @@ class Gui:
         self._syncing = False
         self._pending_save = None
         self._closed = False
+        self._tray_icon = None
+        self._tray_actions = queue.SimpleQueue()
+        self._tray_poll_job = None
         self._loaded_fonts: list[str] = []
         self._content_fit_job = None
         self._last_configure_size = None
@@ -161,6 +175,8 @@ class Gui:
         self.enabled_count_var = tk.StringVar(value="")
 
         self._settings = load_settings()
+        self.language = normalize_language(self._settings.get("language"))
+        self.language_var = tk.StringVar(value=LANGUAGES[self.language])
         enabled = set(self._settings.get("roles") or [])
         self.role_vars: Dict[str, tk.BooleanVar] = {
             role: tk.BooleanVar(value=role in enabled) for role in TRACKER_ROLES
@@ -176,7 +192,7 @@ class Gui:
         self._build()
         self._load_all_roles()
         self._refresh_role_ui()
-        self.root.protocol("WM_DELETE_WINDOW", self._close)
+        self.root.protocol("WM_DELETE_WINDOW", self._on_window_close)
         # A tag present only on the toplevel avoids handling every child Configure.
         self._resize_bindtag = f"FbtRelayRoot{id(self.root)}"
         self.root.bindtags((self._resize_bindtag,) + self.root.bindtags())
@@ -346,7 +362,7 @@ class Gui:
         with open(tmp, "w", encoding="utf-8") as fh:
             json.dump(payload, fh, indent=2, ensure_ascii=False)
         os.replace(tmp, self.path)
-        self.save_var.set("Saved " + time.strftime("%H:%M:%S"))
+        self.save_var.set(f"{self._t('Saved')} {time.strftime('%H:%M:%S')}")
 
     def _schedule_save(self) -> None:
         if self._syncing:
@@ -360,7 +376,49 @@ class Gui:
         try:
             self._save_file()
         except Exception as exc:  # noqa: BLE001
-            self.save_var.set(f"Save failed: {exc}")
+            self.save_var.set(self._t("Save failed: {error}", error=exc))
+
+    # -- language ---------------------------------------------------------
+    def _t(self, text: str, **values) -> str:
+        return tr(self.language, text, **values)
+
+    def _set_language(self, code: str) -> None:
+        code = normalize_language(code)
+        if code == self.language:
+            self.language_var.set(LANGUAGES[code])
+            return
+        self.language = code
+        self.language_var.set(LANGUAGES[code])
+        self._settings["language"] = code
+        try:
+            save_settings(self._settings)
+        except Exception as exc:  # noqa: BLE001
+            messagebox.showerror(
+                APP_TITLE,
+                self._t("Could not save language: {error}", error=exc),
+            )
+        self._update_tray_menu()
+        self._rebuild_ui()
+
+    def _on_language_selected(self, label: str) -> None:
+        code = LANGUAGE_BY_LABEL.get(label)
+        if code:
+            self._set_language(code)
+
+    def _rebuild_ui(self) -> None:
+        if self._closed:
+            return
+        self.pos_scales.clear()
+        self.pos_entries.clear()
+        self.rot_scales.clear()
+        self.rot_entries.clear()
+        self.content.destroy()
+        self._content_bounds = None
+        self._build()
+        self._load_all_roles()
+        self._refresh_role_ui()
+        self.root.update_idletasks()
+        self._fit_content()
 
     # -- layout -----------------------------------------------------------
     def _build(self) -> None:
@@ -406,6 +464,7 @@ class Gui:
         self, parent: ctk.CTkBaseClass, role: str, kind: str, index: int
     ) -> None:
         name, low, high, step = (POS_AXES if kind == "pos" else ROT_AXES)[index]
+        name = self._t(name)
         row = ctk.CTkFrame(parent, fg_color="transparent")
         row.pack(fill="x", pady=0, expand=True)
         ctk.CTkLabel(
@@ -490,11 +549,11 @@ class Gui:
         head = ctk.CTkFrame(card, fg_color="transparent")
         head.pack(fill="x", padx=8, pady=(6, 1))
         ctk.CTkLabel(
-            head, text=ROLE_NAMES[role], font=self.font_role_name, text_color=TEXT
+            head, text=self._t(ROLE_NAMES[role]), font=self.font_role_name, text_color=TEXT
         ).pack(side="left")
         ctk.CTkButton(
             head,
-            text="Reset",
+            text=self._t("Reset"),
             width=44,
             height=22,
             corner_radius=6,
@@ -527,7 +586,7 @@ class Gui:
             ("Rotation (°)", "rot"),
         ):
             ctk.CTkLabel(
-                body, text=title, font=self.font_tiny, text_color=LABEL
+                body, text=self._t(title), font=self.font_tiny, text_color=LABEL
             ).pack(anchor="w", padx=2, pady=(1, 0))
             for index in range(3):
                 self._slider_row(body, role, kind, index)
@@ -571,7 +630,33 @@ class Gui:
             pady=(6, 6),
         )
         ctk.CTkLabel(
-            right, text="Trackers & Offsets", font=self.font_section, text_color=MUTED
+            right, text=self._t("Trackers & Offsets"), font=self.font_section, text_color=MUTED
+        ).pack(side="left")
+        language = ctk.CTkFrame(right, fg_color="transparent")
+        language.pack(side="left", padx=(18, 0))
+        ctk.CTkLabel(
+            language,
+            text=self._t("Language"),
+            font=self.font_tiny,
+            text_color=LABEL,
+        ).pack(side="left", padx=(0, 4))
+        ctk.CTkOptionMenu(
+            language,
+            values=list(LANGUAGES.values()),
+            variable=self.language_var,
+            command=self._on_language_selected,
+            width=92,
+            height=26,
+            corner_radius=7,
+            fg_color=CARD_ALT,
+            button_color=CARD_ALT,
+            button_hover_color=CARD_HOVER,
+            dropdown_fg_color=CARD_ALT,
+            dropdown_hover_color=CARD_HOVER,
+            text_color=TEXT,
+            dropdown_text_color=TEXT,
+            font=self.font_tiny,
+            dropdown_font=self.font_tiny,
         ).pack(side="left")
         right_controls = ctk.CTkFrame(right, fg_color="transparent")
         right_controls.pack(side="right")
@@ -582,17 +667,17 @@ class Gui:
             text_color=ACCENT,
         ).pack(side="left")
         self._toolbar_button(
-            right_controls, "Reset All", self._reset_all
+            right_controls, self._t("Reset All"), self._reset_all
         ).pack(side="left", padx=(4, 0))
         self._toolbar_button(
-            right_controls, "Import Offsets…", self._import_offsets
+            right_controls, self._t("Import Offsets…"), self._import_offsets
         ).pack(side="left", padx=(4, 0))
         self._toolbar_button(
-            right_controls, "Export Offsets…", self._export_offsets
+            right_controls, self._t("Export Offsets…"), self._export_offsets
         ).pack(side="left", padx=(4, 0))
         ctk.CTkSwitch(
             right_controls,
-            text="Apply offsets",
+            text=self._t("Apply offsets"),
             variable=self.enabled_var,
             command=self._on_enabled_toggle,
             fg_color=BORDER,
@@ -713,23 +798,27 @@ class Gui:
         try:
             save_settings(self._settings)
         except Exception as exc:  # noqa: BLE001
-            messagebox.showerror(APP_TITLE, f"Could not save tracker roles: {exc}")
+            messagebox.showerror(
+                APP_TITLE,
+                self._t("Could not save tracker roles: {error}", error=exc),
+            )
         self._settings = load_settings()
         self._refresh_role_ui()
 
     # -- offsets import / export ------------------------------------------
-    @staticmethod
-    def _offset_vector(value, label: str) -> list[float]:
+    def _offset_vector(self, value, label: str) -> list[float]:
         if not isinstance(value, (list, tuple)) or len(value) != 3:
-            raise ValueError(f"{label} must contain three numbers")
+            raise ValueError(
+                self._t("{label} must contain three numbers", label=label)
+            )
         return [float(value[0]), float(value[1]), float(value[2])]
 
     def _export_offsets(self) -> None:
         path = filedialog.asksaveasfilename(
-            title="Export offset settings",
+            title=self._t("Export offset settings"),
             defaultextension=".json",
             initialfile="fbt_relay_offsets.json",
-            filetypes=[("JSON", "*.json"), ("All files", "*.*")],
+            filetypes=[("JSON", "*.json"), (self._t("All files"), "*.*")],
         )
         if not path:
             return
@@ -741,14 +830,17 @@ class Gui:
             with open(path, "w", encoding="utf-8") as fh:
                 json.dump(payload, fh, indent=2, ensure_ascii=False)
         except OSError as exc:
-            messagebox.showerror(APP_TITLE, f"Could not export offsets: {exc}")
+            messagebox.showerror(
+                APP_TITLE,
+                self._t("Could not export offsets: {error}", error=exc),
+            )
             return
-        self.save_var.set("Exported " + time.strftime("%H:%M:%S"))
+        self.save_var.set(f"{self._t('Exported')} {time.strftime('%H:%M:%S')}")
 
     def _import_offsets(self) -> None:
         path = filedialog.askopenfilename(
-            title="Import offset settings",
-            filetypes=[("JSON", "*.json"), ("All files", "*.*")],
+            title=self._t("Import offset settings"),
+            filetypes=[("JSON", "*.json"), (self._t("All files"), "*.*")],
         )
         if not path:
             return
@@ -756,10 +848,10 @@ class Gui:
             with open(path, encoding="utf-8") as fh:
                 raw = json.load(fh)
             if not isinstance(raw, dict):
-                raise ValueError("JSON object expected")
+                raise ValueError(self._t("JSON object expected"))
             source = raw.get("offsets", raw)
             if not isinstance(source, dict):
-                raise ValueError("Missing offsets object")
+                raise ValueError(self._t("Missing offsets object"))
             new_offsets = {}
             for role in ROLE_ORDER:
                 current = self.data["offsets"].get(role) or {
@@ -768,7 +860,7 @@ class Gui:
                 }
                 entry = source.get(role, current)
                 if not isinstance(entry, dict):
-                    raise ValueError(f"{role} must be an object")
+                    raise ValueError(self._t("{role} must be an object", role=role))
                 new_offsets[role] = {
                     "pos": self._offset_vector(entry.get("pos", current["pos"]), f"{role} pos"),
                     "rot": self._offset_vector(entry.get("rot", current["rot"]), f"{role} rot"),
@@ -776,12 +868,15 @@ class Gui:
             if "enabled" in raw:
                 self.enabled_var.set(bool(raw["enabled"]))
         except (OSError, ValueError, TypeError) as exc:
-            messagebox.showerror(APP_TITLE, f"Could not import offsets: {exc}")
+            messagebox.showerror(
+                APP_TITLE,
+                self._t("Could not import offsets: {error}", error=exc),
+            )
             return
         self.data["offsets"] = new_offsets
         self._load_all_roles()
         self._save_file()
-        self.save_var.set("Imported " + time.strftime("%H:%M:%S"))
+        self.save_var.set(f"{self._t('Imported')} {time.strftime('%H:%M:%S')}")
 
     def _on_enabled_toggle(self) -> None:
         self._schedule_save()
@@ -804,11 +899,123 @@ class Gui:
         try:
             os.startfile(os.path.dirname(self.path))
         except Exception as exc:  # noqa: BLE001
-            messagebox.showerror(APP_TITLE, f"Could not open the folder: {exc}")
+            messagebox.showerror(
+                APP_TITLE,
+                self._t("Could not open the folder: {error}", error=exc),
+            )
 
     # -- lifecycle --------------------------------------------------------
+    def _load_tray_image(self) -> Image.Image:
+        for filename in ("fbt_relay.ico", "fbt_relay.png"):
+            path = os.path.join(self.assets, filename)
+            try:
+                if os.path.isfile(path):
+                    with Image.open(path) as image:
+                        return image.convert("RGBA").copy()
+            except Exception:  # noqa: BLE001 - try the next bundled asset
+                continue
+        return Image.new("RGBA", (64, 64), (45, 212, 191, 255))
+
+    def _tray_menu(self):
+        return pystray.Menu(
+            pystray.MenuItem(self._t("Open FBT Relay"), self._tray_show, default=True),
+            pystray.MenuItem(self._t("Exit"), self._tray_exit),
+        )
+
+    def _update_tray_menu(self) -> None:
+        if self._tray_icon is None or pystray is None:
+            return
+        try:
+            self._tray_icon.menu = self._tray_menu()
+        except Exception:  # noqa: BLE001 - the tray icon may have stopped
+            pass
+
+    def _start_tray(self) -> None:
+        if pystray is None:
+            return
+        try:
+            self._tray_icon = pystray.Icon(
+                "fbt_relay", self._load_tray_image(), APP_TITLE, self._tray_menu()
+            )
+            self._tray_icon.run_detached()
+        except Exception:  # noqa: BLE001 - keep closing the window usable
+            self._tray_icon = None
+            return
+        self._tray_poll_job = self.root.after(100, self._poll_tray_actions)
+
+    def _stop_tray(self) -> None:
+        if self._tray_poll_job is not None:
+            try:
+                self.root.after_cancel(self._tray_poll_job)
+            except Exception:  # noqa: BLE001
+                pass
+            self._tray_poll_job = None
+        icon, self._tray_icon = self._tray_icon, None
+        if icon is not None:
+            try:
+                icon.stop()
+            except Exception:  # noqa: BLE001
+                pass
+
+    def _tray_show(self, icon=None, item=None) -> None:
+        self._tray_actions.put("show")
+
+    def _tray_exit(self, icon=None, item=None) -> None:
+        self._tray_actions.put("exit")
+
+    def _poll_tray_actions(self) -> None:
+        self._tray_poll_job = None
+        if self._closed:
+            return
+        while True:
+            try:
+                action = self._tray_actions.get_nowait()
+            except queue.Empty:
+                break
+            if action == "show":
+                self._show_window()
+            elif action == "exit":
+                self._close()
+                return
+        if self._tray_icon is not None and not self._closed:
+            self._tray_poll_job = self.root.after(100, self._poll_tray_actions)
+
+    def _on_window_close(self) -> None:
+        if self._tray_icon is None:
+            self._close()
+            return
+        self._hide_to_tray()
+
+    def _hide_to_tray(self) -> None:
+        if self._closed:
+            return
+        if self._pending_save is not None:
+            try:
+                self.root.after_cancel(self._pending_save)
+            except Exception:  # noqa: BLE001
+                pass
+            self._pending_save = None
+        try:
+            self._save_file()
+        except Exception as exc:  # noqa: BLE001
+            self.save_var.set(self._t("Save failed: {error}", error=exc))
+        self.root.withdraw()
+
+    def _show_window(self) -> None:
+        if self._closed:
+            return
+        try:
+            self.root.deiconify()
+            self.root.lift()
+            self.root.after(50, self.root.focus_force)
+        except tk.TclError:
+            pass
+
     def _close(self) -> None:
+        if self._closed:
+            return
         self._closed = True
+        self._stop_tray()
         if self._content_fit_job is not None:
             self.root.after_cancel(self._content_fit_job)
         if self._pending_save is not None:
@@ -833,6 +1040,7 @@ class Gui:
             self._loaded_fonts = []
 
     def run(self) -> None:
+        self._start_tray()
         self.root.mainloop()
 
 

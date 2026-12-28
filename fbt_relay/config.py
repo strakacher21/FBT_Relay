@@ -24,6 +24,7 @@ import json
 import os
 from typing import Any, Dict
 
+from .i18n import normalize_language
 from .roles import DEFAULT_VRCHAT_INDEX, ROLES
 
 DEFAULT_OFFSET = {"pos": [0.0, 0.0, 0.0], "rot": [0.0, 0.0, 0.0]}
@@ -99,7 +100,7 @@ def settings_path() -> str:
 
 def load_settings() -> Dict[str, Any]:
     """Per-user settings that are not avatar/profile specific (now: used tracker roles)."""
-    data: Dict[str, Any] = {"roles": list(TRACKER_ROLES)}
+    data: Dict[str, Any] = {"roles": list(TRACKER_ROLES), "language": "en"}
     path = settings_path()
     if not os.path.exists(path):
         return data
@@ -109,6 +110,7 @@ def load_settings() -> Dict[str, Any]:
         roles = raw.get("roles")
         if isinstance(roles, list):
             data["roles"] = [role for role in TRACKER_ROLES if role in roles]
+        data["language"] = normalize_language(raw.get("language"))
     except Exception:  # noqa: BLE001 - fall back to defaults
         pass
     return data

@@ -7,6 +7,24 @@ import time
 import traceback
 
 
+def _attach_parent_console() -> None:
+    """Attach CLI subcommands to the invoking console in windowed builds."""
+    if sys.platform != "win32" or not getattr(sys, "frozen", False):
+        return
+    arguments = sys.argv[1:]
+    if not arguments or arguments[0].lower() in {"gui", "autostart"}:
+        return
+    try:
+        import ctypes
+
+        if not ctypes.windll.kernel32.AttachConsole(-1):
+            return
+        sys.stdout = open("CONOUT$", "w", encoding="utf-8", buffering=1)
+        sys.stderr = open("CONOUT$", "w", encoding="utf-8", buffering=1)
+    except Exception:  # noqa: BLE001 - unavailable console must not block the CLI
+        pass
+
+
 def _report_fatal_error() -> None:
     """Leave a crash log and notify an interactive user when startup fails."""
     details = traceback.format_exc()
@@ -33,6 +51,7 @@ def _report_fatal_error() -> None:
 
 
 if __name__ == "__main__":
+    _attach_parent_console()
     try:
         from fbt_relay.__main__ import main
 

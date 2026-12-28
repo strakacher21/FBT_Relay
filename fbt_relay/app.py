@@ -15,7 +15,8 @@ except Exception:
     pass
 
 from .calibrate import solve_symmetry
-from .config import load_config, save_config
+from .config import load_config, load_settings, save_config
+from .i18n import normalize_language, tr
 from .osc_bridge import OscBridge
 from .overlay import Button, OverlayPanel
 from .roles import DEFAULT_VRCHAT_INDEX
@@ -28,8 +29,12 @@ class App:
         self.bridge = OscBridge(listen_port=listen_port, rate=rate)
         self.thread: threading.Thread | None = None
         self.panel: OverlayPanel | None = None
-        self.status = "запуск..."
+        self.language = normalize_language(load_settings().get("language"))
+        self.status = self._t("starting...")
         self.running = False
+
+    def _t(self, text: str, **values) -> str:
+        return tr(self.language, text, **values)
 
     # -- bridge thread ----------------------------------------------------
     def start_bridge(self) -> None:
@@ -37,7 +42,7 @@ class App:
             try:
                 self.bridge.run()
             except Exception as exc:  # noqa: BLE001
-                self.status = f"мост упал: {exc}"
+                self.status = self._t("bridge failed: {error}", error=exc)
 
         self.thread = threading.Thread(target=run, daemon=True, name="osc-bridge")
         self.thread.start()
@@ -73,10 +78,10 @@ class App:
         return captured
 
     def do_calibrate(self) -> None:
-        self.status = "захват T-позы (2 с)..."
+        self.status = self._t("capturing T-pose (2 s)...")
         captured = self.capture_tpose(2.0)
         if not captured:
-            self.status = "нет данных от SlimeVR"
+            self.status = self._t("no data from SlimeVR")
             return
         profile = solve_symmetry(captured, name="T-pose")
         cfg = load_config()
@@ -85,7 +90,9 @@ class App:
         cfg["profiles"][key] = profile
         save_config(cfg)
         self.bridge.config = load_config()
-        self.status = f"T-поза сохранена (трекеров: {len(captured)})"
+        self.status = self._t(
+            "T-pose saved ({count} trackers)", count=len(captured)
+        )
 
     def do_reset(self) -> None:
         cfg = load_config()
@@ -95,7 +102,7 @@ class App:
             off["rot"] = [0.0, 0.0, 0.0]
         save_config(cfg)
         self.bridge.config = load_config()
-        self.status = "оффсеты сброшены"
+        self.status = self._t("offsets reset")
 
     # -- overlay loop -----------------------------------------------------
     def run(self) -> None:
@@ -110,9 +117,9 @@ class App:
         self.start_bridge()
         self.running = True
         buttons = [
-            Button("tpose", "T-поза (2 с)", (32, 470, 300, 530)),
-            Button("reset", "Сбросить оффсеты", (316, 470, 600, 530)),
-            Button("save", "Сохранить", (616, 470, 868, 530)),
+            Button("tpose", self._t("T-pose (2 s)"), (32, 470, 300, 530)),
+            Button("reset", self._t("Reset offsets"), (316, 470, 600, 530)),
+            Button("save", self._t("Save"), (616, 470, 868, 530)),
         ]
         print("FBT Relay overlay: open the SteamVR dashboard and look for the FBT Relay tab")
         try:
@@ -132,12 +139,16 @@ class App:
                 )
                 roles = len(self.bridge.seen_roles)
                 lines = [
-                    f"Профиль: {profile.get('name', '?')}",
-                    f"Трекеров в потоке: {roles}/8",
-                    f"Поправок ненулевых: {non_zero}",
+                    self._t("Profile: {name}", name=profile.get("name", "?")),
+                    self._t("Trackers in stream: {roles}/8", roles=roles),
+                    self._t("Non-zero offsets: {non_zero}", non_zero=non_zero),
                     self.status,
                 ]
-                self.panel.render(lines, buttons, footer="Нажми «T-поза» и постой в T-позе 2 секунды")
+                self.panel.render(
+                    lines,
+                    buttons,
+                    footer=self._t("Press “T-pose” and hold it for 2 seconds"),
+                )
                 time.sleep(0.1)
         except KeyboardInterrupt:
             pass
