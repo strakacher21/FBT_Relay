@@ -157,6 +157,7 @@ class Gui:
         self._tray_icon = None
         self._tray_actions = queue.SimpleQueue()
         self._tray_poll_job = None
+        self._window_icon_handles: list[int] = []
         self._loaded_fonts: list[str] = []
         self._content_fit_job = None
         self._last_configure_size = None
@@ -234,6 +235,60 @@ class Gui:
     def _load_icons(self) -> None:
         try:
             self.root.iconbitmap(self.icon_path)
+        except Exception:  # noqa: BLE001
+            pass
+        self._set_native_window_icons()
+        self.root.after(150, self._set_native_window_icons)
+
+    def _set_native_window_icons(self) -> None:
+        """Load a DPI-sized HICON so Windows does not upscale the 16px titlebar icon."""
+        if sys.platform != "win32":
+            return
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            user32 = ctypes.WinDLL("user32", use_last_error=True)
+            user32.LoadImageW.argtypes = [
+                wintypes.HINSTANCE,
+                wintypes.LPCWSTR,
+                wintypes.UINT,
+                ctypes.c_int,
+                ctypes.c_int,
+                wintypes.UINT,
+            ]
+            user32.LoadImageW.restype = wintypes.HANDLE
+            user32.SendMessageW.argtypes = [
+                wintypes.HWND,
+                wintypes.UINT,
+                wintypes.WPARAM,
+                wintypes.LPARAM,
+            ]
+            user32.SendMessageW.restype = ctypes.c_ssize_t
+            user32.GetDpiForWindow.argtypes = [wintypes.HWND]
+            user32.GetDpiForWindow.restype = wintypes.UINT
+
+            frame = self.root.wm_frame()
+            hwnd = int(frame, 16) if isinstance(frame, str) else int(frame)
+            if not hwnd:
+                return
+            try:
+                dpi = user32.GetDpiForWindow(hwnd) or 96
+            except Exception:  # noqa: BLE001
+                dpi = 96
+            small_size = max(16, round(16 * dpi / 96))
+            big_size = max(32, round(32 * dpi / 96))
+            image_icon = 1
+            load_from_file = 0x10
+            wm_seticon = 0x80
+
+            for icon_type, size in ((0, small_size), (1, big_size)):
+                icon = user32.LoadImageW(
+                    None, self.icon_path, image_icon, size, size, load_from_file
+                )
+                if icon:
+                    user32.SendMessageW(hwnd, wm_seticon, icon_type, icon)
+                    self._window_icon_handles.append(icon)
         except Exception:  # noqa: BLE001
             pass
 
