@@ -17,7 +17,8 @@ ___
 </p>
 
 
-FBT Relay applies per-tracker position and rotation offsets to SlimeVR trackers directly in their SteamVR driver. Offsets act on SlimeVR's `human://...` devices, without separate proxy trackers. **Calibration works in any pose** — sitting, lying down, or standing — without having to hold a T-pose yourself.
+FBT Relay applies per-tracker position and rotation offsets to SlimeVR trackers directly in their SteamVR driver. Offsets act on SlimeVR's `human://...` devices, without separate proxy trackers. **Calibration works in any pose** — sitting, lying down, standing — hell, even upside down. Calibrate however you want.
+
 
 # Why I built this
 
@@ -25,7 +26,7 @@ I started FBT Relay because I was missing the freedom to position each tracker o
 
 FBT Relay is a young project and may still work imperfectly. A lot depends on the versions and behavior of SteamVR, SlimeVR, and VRChat, your hardware, trackers, and avatar — and updates can break compatibility as well.
 
-*About all mistakes and wishes or criticism, write me safely in [Issues](https://github.com/strakacher21/FBT_Relay/issues). I will be interested to answer everything or realize that I have created some silly thing :D*
+*If something doesn’t work, looks weird, or you just have a suggestion or a complaint — feel free to open an issue. I’ll take a look and fix it if I messed something up :)*
 
 # Download
 
