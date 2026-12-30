@@ -18,6 +18,7 @@ driver/bin/*
 !driver/bin/win64/driver_fbtrelay.dll
 driver/openvr/
 *.obj
+!driver/slimevr_takeover/resources/rendermodels/slimevr_tracker/*.obj
 
 # Local logs and captures
 *.log
