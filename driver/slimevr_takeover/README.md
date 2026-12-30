@@ -86,3 +86,10 @@ script after such an update.
   `install-integration`, remove it again with
   `vrpathreg removedriver <FBT Relay dir>\driver`; while takeover is installed
   `fbt_relay/steamvr_setup.py` skips that registration automatically.
+
+## License
+
+This directory is based on
+[SlimeVR-OpenVR-Driver v6.0.0](https://github.com/SlimeVR/SlimeVR-OpenVR-Driver/tree/v6.0.0),
+dual-licensed under MIT or Apache-2.0. See `LICENSE-MIT` and `LICENSE-APACHE`
+in this directory.

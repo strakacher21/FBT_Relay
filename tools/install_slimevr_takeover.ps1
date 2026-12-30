@@ -68,21 +68,31 @@ $renderModelDest = Join-Path $slimeRoot "resources\rendermodels\slimevr_tracker"
 $backupDir = Join-Path $env:APPDATA "vrcal\takeover_backup"
 New-Item -ItemType Directory -Path $backupDir -Force | Out-Null
 
-# Never overwrite an existing backup: it is the pristine SlimeVR driver and
-# the pre-takeover FBT Relay binary used by restore_slimevr_takeover.ps1.
-if (-not (Test-Path (Join-Path $backupDir "driver_slimevr.dll"))) {
-    Copy-Item $driverPath (Join-Path $backupDir "driver_slimevr.dll") -Force
+# Refresh the original driver backup when SlimeVR has replaced our fork, but
+# keep the pristine copy while the fork is still installed.
+$backupDriver = Join-Path $backupDir "driver_slimevr.dll"
+$statePath = Join-Path $backupDir "state.json"
+$previousState = if (Test-Path $statePath) { Get-Content $statePath -Raw | ConvertFrom-Json } else { $null }
+$previousForkHash = if ($previousState -and $previousState.driver_fork_sha256) { [string]$previousState.driver_fork_sha256 } else { "" }
+$sourceHash = (Get-FileHash $newDll -Algorithm SHA256).Hash
+$currentHash = (Get-FileHash $driverPath -Algorithm SHA256).Hash
+$currentIsFork = ($currentHash -eq $sourceHash) -or (($previousForkHash -ne "") -and ($currentHash -eq $previousForkHash))
+if (-not $currentIsFork) {
+    Copy-Item $driverPath $backupDriver -Force
+} elseif (-not (Test-Path $backupDriver)) {
+    Write-Warning "Current SlimeVR driver is already the FBT Relay fork and no original backup exists."
 }
 if (-not (Test-Path (Join-Path $backupDir "FBT_Relay.exe"))) {
     Copy-Item $fbtExe (Join-Path $backupDir "FBT_Relay.exe") -Force
 }
 @{
     driver_path = $driverPath
+    driver_fork_sha256 = $sourceHash
     fbt_exe = $fbtExe
     fbt_driver_dir = $fbtDriverDir
     render_model_dir = $renderModelDest
     installed_at = (Get-Date).ToString("o")
-} | ConvertTo-Json | Set-Content (Join-Path $backupDir "state.json") -Encoding UTF8
+} | ConvertTo-Json | Set-Content $statePath -Encoding UTF8
 
 # The live path must not have a second fbtrelay:// driver consuming the
 # synthetic-T-pose pipe.  The forked SlimeVR driver applies calibration

@@ -19,6 +19,18 @@ while ($parts.Count -lt 4) {
 $numericVersion = $parts -join "."
 Write-Host "FBT Relay release version: $version"
 
+$renderModelDir = Join-Path $root "driver\slimevr_takeover\resources\rendermodels\slimevr_tracker"
+foreach ($renderModelFile in @(
+    "slimevr_tracker.json",
+    "slimevr_tracker.mtl",
+    "slimevr_tracker.obj",
+    "slimevr_tracker.png"
+)) {
+    if (-not (Test-Path -LiteralPath (Join-Path $renderModelDir $renderModelFile) -PathType Leaf)) {
+        throw "Missing tracker render model file: $renderModelFile"
+    }
+}
+
 if (-not $SkipExeBuild) {
     & (Join-Path $root "build.ps1") -Python $Python
 }
@@ -64,6 +76,12 @@ Copy-Item -Path (Join-Path $renderModelSource "*") -Destination $renderModelDest
 $thirdPartyDestination = Join-Path $portableDir "third_party\slimevr"
 New-Item -ItemType Directory -Path $thirdPartyDestination -Force | Out-Null
 Copy-Item -Path (Join-Path $root "third_party\slimevr\*") -Destination $thirdPartyDestination -Force
+$manropeDestination = Join-Path $portableDir "third_party\manrope"
+New-Item -ItemType Directory -Path $manropeDestination -Force | Out-Null
+Copy-Item -LiteralPath (Join-Path $root "fbt_relay\assets\fonts\OFL.txt") -Destination $manropeDestination
+Copy-Item -LiteralPath (Join-Path $root "LICENSE") -Destination $portableDir
+Copy-Item -LiteralPath (Join-Path $root "driver\slimevr_takeover\LICENSE-MIT") -Destination (Join-Path $portableDir "driver\slimevr_takeover")
+Copy-Item -LiteralPath (Join-Path $root "driver\slimevr_takeover\LICENSE-APACHE") -Destination (Join-Path $portableDir "driver\slimevr_takeover")
 Copy-Item -LiteralPath (Join-Path $root "README.md") -Destination $portableDir
 Copy-Item -LiteralPath (Join-Path $root "README.ru.md") -Destination $portableDir
 Copy-Item -LiteralPath (Join-Path $root "fbt_relay_screenshot.png") -Destination $portableDir

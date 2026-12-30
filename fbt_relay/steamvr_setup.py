@@ -7,6 +7,7 @@ folder does not leave SteamVR pointing at the old path.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -209,6 +210,14 @@ def _files_equal(a: Path, b: Path) -> bool:
         return False
 
 
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def _replace_file(source: Path, target: Path) -> bool:
     """Copy source to target, also when SteamVR currently has the old DLL loaded."""
     if _files_equal(source, target):
@@ -242,8 +251,20 @@ def install_takeover_driver() -> Dict[str, Any]:
     render_model_destination = slime_root / "resources" / "rendermodels" / "slimevr_tracker"
 
     TAKEOVER_STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
-    if not TAKEOVER_DRIVER_BACKUP.is_file():
+    previous_state = _read_json(TAKEOVER_STATE_PATH) if TAKEOVER_STATE_PATH.is_file() else {}
+    source_hash = _sha256_file(source_driver)
+    current_hash = _sha256_file(driver_path)
+    previous_fork_hash = str(previous_state.get("driver_fork_sha256") or "")
+    current_is_fork = current_hash == source_hash or (
+        bool(previous_fork_hash) and current_hash == previous_fork_hash
+    )
+    if not current_is_fork:
+        # SlimeVR updates may put a fresh original driver back.  Refresh the
+        # backup in that case, but never overwrite the pristine copy with our
+        # own fork on a normal reinstall.
         shutil.copy2(driver_path, TAKEOVER_DRIVER_BACKUP)
+    elif not TAKEOVER_DRIVER_BACKUP.is_file():
+        _log("takeover: current driver is already the FBT Relay fork and no original backup exists")
     binary, _arguments, _working_directory = _launch_spec()
     if binary.is_file() and not TAKEOVER_EXE_BACKUP.is_file():
         shutil.copy2(binary, TAKEOVER_EXE_BACKUP)
@@ -258,6 +279,7 @@ def install_takeover_driver() -> Dict[str, Any]:
 
     state = {
         "driver_path": str(driver_path),
+        "driver_fork_sha256": source_hash,
         "fbt_exe": str(binary),
         "fbt_driver_dir": str(_driver_dir()),
         "render_model_dir": str(render_model_destination),

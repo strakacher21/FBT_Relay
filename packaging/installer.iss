@@ -51,6 +51,10 @@ Source: "{#AppExeName}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "driver\slimevr_takeover\bin\win64\driver_slimevr.dll"; DestDir: "{app}\driver\slimevr_takeover\bin\win64"; Flags: ignoreversion
 Source: "driver\slimevr_takeover\resources\rendermodels\slimevr_tracker\*"; DestDir: "{app}\driver\slimevr_takeover\resources\rendermodels\slimevr_tracker"; Flags: ignoreversion
 Source: "third_party\slimevr\*"; DestDir: "{app}\third_party\slimevr"; Flags: ignoreversion
+Source: "fbt_relay\assets\fonts\OFL.txt"; DestDir: "{app}\third_party\manrope"; Flags: ignoreversion
+Source: "LICENSE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "driver\slimevr_takeover\LICENSE-MIT"; DestDir: "{app}\driver\slimevr_takeover"; Flags: ignoreversion
+Source: "driver\slimevr_takeover\LICENSE-APACHE"; DestDir: "{app}\driver\slimevr_takeover"; Flags: ignoreversion
 Source: "README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "README.ru.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "fbt_relay_screenshot.png"; DestDir: "{app}"; Flags: ignoreversion
