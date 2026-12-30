@@ -71,6 +71,11 @@ New-Item -ItemType File -Path (Join-Path $portableDir "portable.flag") -Force | 
 $portableReadme = @(
     "FBT Relay Portable $version",
     "",
+    "Why FBT Relay? I used Standable for a long time and liked its automatic",
+    "tracker alignment during VRChat calibration, but for my task it was",
+    "overkill. So I vibe-coded my own tool that combines that alignment with",
+    "manual position and rotation tuning for each tracker.",
+    "",
     "1. Extract the whole folder to a permanent writable location.",
     "2. Run FBT_Relay.exe. On the first normal launch it installs the FBT Relay",
     "   SteamVR driver, copies the tracker model and registers the autostart entry",

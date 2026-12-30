@@ -5,6 +5,10 @@ This directory contains a small fork of
 that applies FBT Relay's offsets directly to the original SlimeVR trackers.
 There are no `fbtrelay://` proxy trackers on the live path.
 
+## Why I built this
+
+I started FBT Relay because I was missing the freedom to position each tracker on my own. I used Standable for a long time and liked how it automatically aligns trackers during VRChat calibration, but over time I realized it was overkill for my task: what I mostly needed from it was that alignment. So I decided to vibe-code my own tool that combines automatic alignment with manual position and rotation tuning for each tracker.
+
 ## What is changed
 
 - `FbtOffsets.hpp`: reads `%APPDATA%\vrcal\custom_offsets.json` (same file the
