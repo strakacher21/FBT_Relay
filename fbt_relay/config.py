@@ -99,8 +99,13 @@ def settings_path() -> str:
 
 
 def load_settings() -> Dict[str, Any]:
-    """Per-user settings that are not avatar/profile specific (now: used tracker roles)."""
-    data: Dict[str, Any] = {"roles": list(TRACKER_ROLES), "language": "en"}
+    """Per-user settings that are not avatar/profile specific."""
+    data: Dict[str, Any] = {
+        "roles": list(TRACKER_ROLES),
+        "language": "en",
+        "autostart": True,
+        "minimize_to_tray": True,
+    }
     path = settings_path()
     if not os.path.exists(path):
         return data
@@ -111,6 +116,12 @@ def load_settings() -> Dict[str, Any]:
         if isinstance(roles, list):
             data["roles"] = [role for role in TRACKER_ROLES if role in roles]
         data["language"] = normalize_language(raw.get("language"))
+        autostart = raw.get("autostart")
+        if isinstance(autostart, bool):
+            data["autostart"] = autostart
+        minimize_to_tray = raw.get("minimize_to_tray")
+        if isinstance(minimize_to_tray, bool):
+            data["minimize_to_tray"] = minimize_to_tray
     except Exception:  # noqa: BLE001 - fall back to defaults
         pass
     return data

@@ -12,7 +12,12 @@ def _attach_parent_console() -> None:
     if sys.platform != "win32" or not getattr(sys, "frozen", False):
         return
     arguments = sys.argv[1:]
-    if not arguments or arguments[0].lower() in {"gui", "autostart"}:
+    if not arguments or arguments[0].lower() in {
+        "gui",
+        "autostart",
+        "uninstall",
+        "uninstall-worker",
+    }:
         return
     try:
         import ctypes
@@ -36,7 +41,10 @@ def _report_fatal_error() -> None:
         with open(log_path, "a", encoding="utf-8") as log:
             log.write(f"\n=== {time.strftime('%Y-%m-%d %H:%M:%S')} FBT Relay startup error ===\n")
             log.write(details)
-        interactive = not sys.argv[1:] or sys.argv[1].lower() in {"gui", "autostart"}
+        interactive = not sys.argv[1:] or sys.argv[1].lower() in {
+            "gui",
+            "autostart",
+        }
         if interactive:
             import ctypes
 

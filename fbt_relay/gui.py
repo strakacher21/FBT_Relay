@@ -20,9 +20,10 @@ except Exception:  # noqa: BLE001 - the app still opens without a tray backend
 
 from .config import TRACKER_ROLES, data_dir, load_settings, save_settings
 from .i18n import LANGUAGES, normalize_language, tr
+from . import steamvr_setup
 
-BG = "#15131C"
 CARD = "#211E2D"
+BG = CARD
 CARD_ALT = "#2A2638"
 CARD_HOVER = "#342F43"
 BORDER = "#322D43"
@@ -63,6 +64,54 @@ ROLE_NAMES = {
     "RIGHT_ELBOW": "Right Elbow",
 }
 
+# Muted role palette for tracker cards (outline and near-neutral dark surface).
+ROLE_COLORS = {
+    "WAIST": "#9F7955",
+    "CHEST": "#7088B0",
+    "LEFT_FOOT": "#AE9B5C",
+    "RIGHT_FOOT": "#AE9B5C",
+    "LEFT_KNEE": "#718C68",
+    "RIGHT_KNEE": "#718C68",
+    "LEFT_ELBOW": "#A57383",
+    "RIGHT_ELBOW": "#A57383",
+}
+ROLE_BACKGROUNDS = {
+    "WAIST": "#2D2726",
+    "CHEST": "#252A35",
+    "LEFT_FOOT": "#2C2A24",
+    "RIGHT_FOOT": "#2C2A24",
+    "LEFT_KNEE": "#272D29",
+    "RIGHT_KNEE": "#272D29",
+    "LEFT_ELBOW": "#30262E",
+    "RIGHT_ELBOW": "#30262E",
+}
+# Original SlimeVR colours remain on the role tooltip border.
+ROLE_TOOLTIP_COLORS = {
+    "WAIST": "#FFA500",
+    "CHEST": "#7FFF00",
+    "LEFT_FOOT": "#FFD700",
+    "RIGHT_FOOT": "#FFD700",
+    "LEFT_KNEE": "#7FFF00",
+    "RIGHT_KNEE": "#7FFF00",
+    "LEFT_ELBOW": "#CD5C5C",
+    "RIGHT_ELBOW": "#CD5C5C",
+}
+
+TRACKER_STATUS_COLORS = {
+    "never": "#8B879B",
+    "lost": "#E06C75",
+    "connected": "#82C95A",
+    "applied": "#2BC4B6",
+}
+TRACKER_STATUS_TEXT = {
+    "never": "Not connected",
+    "lost": "Connection lost",
+    "connected": "Connected · No offsets applied",
+    "applied": "Connected · Offsets applied",
+}
+TRACKER_STATUS_POLL_MS = 500
+TRACKER_STATUS_MAX_AGE = 5.0
+
 POS_AXES = [
     ("Right", -50.0, 50.0, 0.5),
     ("Up", -50.0, 50.0, 0.5),
@@ -74,6 +123,13 @@ ROT_AXES = [
     ("Roll", -90.0, 90.0, 1.0),
 ]
 LANGUAGE_BY_LABEL = {label: code for code, label in LANGUAGES.items()}
+
+
+def _role_palette(role: str) -> dict[str, str]:
+    return {
+        "outline": ROLE_COLORS.get(role, BORDER),
+        "card": ROLE_BACKGROUNDS.get(role, CARD_ALT),
+    }
 
 
 class ThinTrackSlider(ctk.CTkSlider):
@@ -138,6 +194,111 @@ class ThinTrackSlider(ctk.CTkSlider):
         self._canvas.tag_raise("slider_parts")
 
 
+class RoleScrollArea(ctk.CTkFrame):
+    """Vertical scroll area for one tracker card body.
+
+    The scrollbar appears only when the card is too short to show all rows.
+    When there is enough room the body fills the available height, keeping the
+    original spread-out card layout.
+    """
+
+    def __init__(
+        self,
+        master,
+        background: str = CARD_ALT,
+        scrollbar_button: str = TRACK_INACTIVE,
+        scrollbar_hover: str = ACCENT,
+    ) -> None:
+        super().__init__(master, fg_color="transparent")
+        self.grid_columnconfigure(0, weight=1)
+        self.grid_rowconfigure(0, weight=1)
+
+        self.canvas = tk.Canvas(
+            self,
+            bg=background,
+            highlightthickness=0,
+            bd=0,
+            relief="flat",
+            yscrollincrement=24,
+        )
+        self.canvas.grid(row=0, column=0, sticky="nsew")
+        self.scrollbar = ctk.CTkScrollbar(
+            self,
+            orientation="vertical",
+            command=self.canvas.yview,
+            width=12,
+            fg_color=background,
+            button_color=scrollbar_button,
+            button_hover_color=scrollbar_hover,
+        )
+        self.canvas.configure(yscrollcommand=self.scrollbar.set)
+
+        self.body = ctk.CTkFrame(self.canvas, fg_color="transparent")
+        self.body._role_scroll_area = self
+        self._window_id = self.canvas.create_window(
+            (0, 0), window=self.body, anchor="nw"
+        )
+        self._scrollbar_visible = False
+        self._sync_job = None
+        self._last_size = (0, 0)
+
+        self.body.bind("<Configure>", self._schedule_sync, add="+")
+        self.canvas.bind("<Configure>", self._on_canvas_configure, add="+")
+        self._schedule_sync()
+
+    def _on_canvas_configure(self, event) -> None:
+        size = (event.width, event.height)
+        if size == self._last_size:
+            return
+        self._last_size = size
+        self._schedule_sync()
+
+    def _schedule_sync(self, _event=None) -> None:
+        if self._sync_job is None:
+            self._sync_job = self.after_idle(self._sync_layout)
+
+    def _sync_layout(self) -> None:
+        self._sync_job = None
+        if not self.winfo_exists():
+            return
+        width = self.canvas.winfo_width()
+        height = self.canvas.winfo_height()
+        if width <= 1 or height <= 1:
+            return
+
+        content_height = self.body.winfo_reqheight()
+        window_height = max(content_height, height)
+        self.canvas.itemconfigure(
+            self._window_id, width=width, height=window_height
+        )
+        self.canvas.configure(scrollregion=(0, 0, width, window_height))
+
+        needs_scrollbar = content_height > height + 1
+        if needs_scrollbar != self._scrollbar_visible:
+            self._scrollbar_visible = needs_scrollbar
+            if needs_scrollbar:
+                self.scrollbar.grid(
+                    row=0, column=1, sticky="ns", padx=(2, 0)
+                )
+            else:
+                self.scrollbar.grid_remove()
+                self.canvas.yview_moveto(0.0)
+            self._schedule_sync()
+
+    def scroll_by(self, units: int) -> None:
+        if self._scrollbar_visible and units:
+            self.canvas.yview_scroll(units, "units")
+
+    def destroy(self) -> None:
+        if self._sync_job is not None:
+            try:
+                self.after_cancel(self._sync_job)
+            except Exception:  # noqa: BLE001
+                pass
+            self._sync_job = None
+        super().destroy()
+
+
 class Gui:
     def __init__(self, listen_port: int = 9100, rate: float = 72.0) -> None:
         ctk.set_appearance_mode("dark")
@@ -173,11 +334,16 @@ class Gui:
 
         self.enabled_var = tk.BooleanVar(value=bool(self.data.get("enabled", True)))
         self.save_var = tk.StringVar(value="")
-        self.enabled_count_var = tk.StringVar(value="")
 
         self._settings = load_settings()
         self.language = normalize_language(self._settings.get("language"))
         self.language_var = tk.StringVar(value=LANGUAGES[self.language])
+        self.autostart_var = tk.BooleanVar(
+            value=bool(self._settings.get("autostart", True))
+        )
+        self.tray_minimize_var = tk.BooleanVar(
+            value=bool(self._settings.get("minimize_to_tray", True))
+        )
         enabled = set(self._settings.get("roles") or [])
         self.role_vars: Dict[str, tk.BooleanVar] = {
             role: tk.BooleanVar(value=role in enabled) for role in TRACKER_ROLES
@@ -186,6 +352,21 @@ class Gui:
         self.pos_entries: Dict[str, list[tk.StringVar]] = {}
         self.rot_scales: Dict[str, list[ctk.CTkSlider]] = {}
         self.rot_entries: Dict[str, list[tk.StringVar]] = {}
+        self.role_scroll_areas: Dict[str, RoleScrollArea] = {}
+        self.role_status_canvases: Dict[str, tk.Canvas] = {}
+        self.role_status_ovals: Dict[str, int] = {}
+        self.role_title_labels: Dict[str, ctk.CTkLabel] = {}
+        self._role_states: Dict[str, str] = {
+            role: "never" for role in ROLE_ORDER
+        }
+        self._tracker_status_seen: set[str] = set()
+        self._tracker_status_connected: set[str] = set()
+        self._tracker_status_active = False
+        self._tracker_status_job = None
+        self.bridge_status_path = os.path.join(data_dir(), "bridge_status.json")
+        self._tooltip_window = None
+        self._tooltip_label = None
+        self._tooltip_role = None
 
         self._load_bundled_fonts()
         self._create_fonts()
@@ -198,8 +379,12 @@ class Gui:
         self._resize_bindtag = f"FbtRelayRoot{id(self.root)}"
         self.root.bindtags((self._resize_bindtag,) + self.root.bindtags())
         self.root.bind_class(self._resize_bindtag, "<Configure>", self._on_root_configure)
+        self.root.bind_all("<MouseWheel>", self._on_mouse_wheel, add="+")
         self.root.after(300, self._center_window)
         self.root.after(120, self._style_titlebar)
+        self.root.after(100, self._poll_tracker_status)
+        if not self.autostart_var.get():
+            self.root.after(250, self._apply_saved_autostart)
 
     # -- assets -----------------------------------------------------------
     def _load_bundled_fonts(self) -> None:
@@ -368,6 +553,7 @@ class Gui:
     def _on_root_configure(self, event=None) -> None:
         if self._closed or event is None or event.widget is not self.root:
             return
+        self._hide_tooltip()
         size = (event.width, event.height)
         if size == self._last_configure_size:
             return
@@ -467,6 +653,11 @@ class Gui:
         self.pos_entries.clear()
         self.rot_scales.clear()
         self.rot_entries.clear()
+        self.role_scroll_areas.clear()
+        self.role_status_canvases.clear()
+        self.role_status_ovals.clear()
+        self.role_title_labels.clear()
+        self._destroy_tooltip()
         self.content.destroy()
         self._content_bounds = None
         self._build()
@@ -480,43 +671,43 @@ class Gui:
         content = ctk.CTkFrame(self.root, fg_color=BG, corner_radius=0)
         self.content = content
         self._build_trackers_section(content)
-        content.place(x=24, y=18)
+        content.place(x=0, y=0, relwidth=1, relheight=1)
 
     def _fit_content(self) -> None:
         self._content_fit_job = None
         if self._closed:
             return
-        dpi = self.root._get_window_scaling()
-        margin = round(24 * dpi)
-        top = round(18 * dpi)
-        width = max(1, self.root.winfo_width() - 2 * margin)
-        # Keep the familiar compact layout in a normal window.  A maximized
-        # window has enough extra height to spread the rows without shrinking
-        # any controls below their requested size.
-        height = self.content.winfo_reqheight()
-        if self.root.state() == "zoomed":
-            height = max(height, self.root.winfo_height() - 2 * top)
-        height = max(1, height)
-        bounds = (margin, top, width, height)
+        width = max(1, self.root.winfo_width())
+        height = max(1, self.root.winfo_height())
+        bounds = (0, 0, width, height)
         if bounds != getattr(self, "_content_bounds", None):
             self._content_bounds = bounds
             # Use Tk pixel coordinates; CTk's place wrapper would scale them again.
             tk.Place.place_configure(
-                self.content, x=margin, y=top, width=width, height=height
+                self.content,
+                x=0,
+                y=0,
+                width=width,
+                height=height,
+                relwidth=0,
+                relheight=0,
             )
 
     def _card(self, parent: ctk.CTkBaseClass) -> ctk.CTkFrame:
         return ctk.CTkFrame(
             parent,
             fg_color=CARD,
-            corner_radius=18,
-            border_width=1,
-            border_color=BORDER,
+            corner_radius=0,
+            border_width=0,
         )
 
     # -- trackers / offsets -----------------------------------------------
     def _slider_row(
-        self, parent: ctk.CTkBaseClass, role: str, kind: str, index: int
+        self,
+        parent: ctk.CTkBaseClass,
+        role: str,
+        kind: str,
+        index: int,
     ) -> None:
         name, low, high, step = (POS_AXES if kind == "pos" else ROT_AXES)[index]
         name = self._t(name)
@@ -594,18 +785,49 @@ class Gui:
         )
 
     def _role_card(self, parent: ctk.CTkBaseClass, role: str) -> ctk.CTkFrame:
+        palette = _role_palette(role)
+        card_bg = palette["card"]
         card = ctk.CTkFrame(
             parent,
-            fg_color=CARD_ALT,
+            fg_color=card_bg,
             corner_radius=14,
             border_width=1,
-            border_color=BORDER,
+            border_color=palette["outline"],
         )
         head = ctk.CTkFrame(card, fg_color="transparent")
         head.pack(fill="x", padx=8, pady=(6, 1))
-        ctk.CTkLabel(
-            head, text=self._t(ROLE_NAMES[role]), font=self.font_role_name, text_color=TEXT
-        ).pack(side="left")
+        status_canvas = tk.Canvas(
+            head,
+            width=18,
+            height=18,
+            bg=card_bg,
+            highlightthickness=0,
+            bd=0,
+        )
+        status_canvas.pack(side="left", padx=(0, 6))
+        status_oval = status_canvas.create_oval(
+            2,
+            2,
+            16,
+            16,
+            outline="",
+            fill=TRACKER_STATUS_COLORS.get(
+                self._role_states.get(role, "never"),
+                TRACKER_STATUS_COLORS["never"],
+            ),
+        )
+        self.role_status_canvases[role] = status_canvas
+        self.role_status_ovals[role] = status_oval
+        title_label = ctk.CTkLabel(
+            head,
+            text=self._t(ROLE_NAMES[role]),
+            font=self.font_role_name,
+            text_color=TEXT,
+        )
+        title_label.pack(side="left")
+        self.role_title_labels[role] = title_label
+        self._bind_role_tooltip(status_canvas, role)
+        self._bind_role_tooltip(title_label, role)
         ctk.CTkButton(
             head,
             text=self._t("Reset"),
@@ -620,8 +842,16 @@ class Gui:
             font=self.font_tiny,
             command=lambda r=role: self._reset_tracker(r),
         ).pack(side="right")
+        offsets = ctk.CTkFrame(head, fg_color="transparent")
+        offsets.pack(side="right", padx=(0, 6))
+        ctk.CTkLabel(
+            offsets,
+            text=self._t("Offsets"),
+            font=self.font_tiny,
+            text_color=TEXT,
+        ).pack(side="left", padx=(0, 4))
         ctk.CTkSwitch(
-            head,
+            offsets,
             text="",
             width=34,
             switch_width=30,
@@ -632,10 +862,15 @@ class Gui:
             progress_color=ACCENT,
             button_color="#FFFFFF",
             button_hover_color="#E5E7EB",
-        ).pack(side="right", padx=(0, 6))
+        ).pack(side="left")
 
-        body = ctk.CTkFrame(card, fg_color="transparent")
-        body.pack(fill="both", expand=True, padx=6, pady=(0, 6))
+        scroll = RoleScrollArea(
+            card,
+            background=card_bg,
+        )
+        scroll.pack(fill="both", expand=True, padx=6, pady=(0, 6))
+        self.role_scroll_areas[role] = scroll
+        body = scroll.body
         for title, kind in (
             ("Position (cm)", "pos"),
             ("Rotation (°)", "rot"),
@@ -644,7 +879,12 @@ class Gui:
                 body, text=self._t(title), font=self.font_tiny, text_color=LABEL
             ).pack(anchor="w", padx=2, pady=(1, 0))
             for index in range(3):
-                self._slider_row(body, role, kind, index)
+                self._slider_row(
+                    body,
+                    role,
+                    kind,
+                    index,
+                )
         return card
 
     def _toolbar_button(self, parent: ctk.CTkBaseClass, text: str, command) -> ctk.CTkButton:
@@ -684,11 +924,8 @@ class Gui:
             padx=(4, 4),
             pady=(6, 6),
         )
-        ctk.CTkLabel(
-            right, text=self._t("Trackers & Offsets"), font=self.font_section, text_color=MUTED
-        ).pack(side="left")
         language = ctk.CTkFrame(right, fg_color="transparent")
-        language.pack(side="left", padx=(18, 0))
+        language.pack(side="left", padx=(4, 0))
         ctk.CTkLabel(
             language,
             text=self._t("Language"),
@@ -713,14 +950,32 @@ class Gui:
             font=self.font_tiny,
             dropdown_font=self.font_tiny,
         ).pack(side="left")
+        ctk.CTkSwitch(
+            right,
+            text=self._t("Autostart FBT Relay"),
+            variable=self.autostart_var,
+            command=self._on_autostart_toggle,
+            fg_color=BORDER,
+            progress_color=ACCENT,
+            button_color="#FFFFFF",
+            button_hover_color="#E5E7EB",
+            text_color=TEXT,
+            font=self.font_small,
+        ).pack(side="left", padx=(16, 0))
+        ctk.CTkSwitch(
+            right,
+            text=self._t("Minimize to tray"),
+            variable=self.tray_minimize_var,
+            command=self._on_tray_minimize_toggle,
+            fg_color=BORDER,
+            progress_color=ACCENT,
+            button_color="#FFFFFF",
+            button_hover_color="#E5E7EB",
+            text_color=TEXT,
+            font=self.font_small,
+        ).pack(side="left", padx=(16, 0))
         right_controls = ctk.CTkFrame(right, fg_color="transparent")
         right_controls.pack(side="right")
-        ctk.CTkLabel(
-            right_controls,
-            textvariable=self.enabled_count_var,
-            font=self.font_tiny,
-            text_color=ACCENT,
-        ).pack(side="left")
         self._toolbar_button(
             right_controls, self._t("Reset All"), self._reset_all
         ).pack(side="left", padx=(4, 0))
@@ -769,6 +1024,7 @@ class Gui:
                 self.rot_entries[role][i].set(f"{off['rot'][i]:.1f}")
         finally:
             self._syncing = False
+        self._refresh_role_state(role)
 
     def _load_all_roles(self) -> None:
         for role in ROLE_ORDER:
@@ -809,6 +1065,7 @@ class Gui:
             finally:
                 self._syncing = False
         self._schedule_save()
+        self._refresh_role_state(role)
 
     def _on_entry(self, role: str, kind: str, index: int) -> None:
         if self._syncing:
@@ -841,11 +1098,11 @@ class Gui:
             finally:
                 self._syncing = False
         self._schedule_save()
+        self._refresh_role_state(role)
 
     # -- roles ------------------------------------------------------------
     def _refresh_role_ui(self) -> None:
-        roles = [role for role in TRACKER_ROLES if self.role_vars[role].get()]
-        self.enabled_count_var.set(f"{len(roles)}/{len(TRACKER_ROLES)}")
+        self._refresh_tracker_states()
 
     def _on_role_toggle(self, *_args) -> None:
         roles = [role for role in TRACKER_ROLES if self.role_vars[role].get()]
@@ -935,6 +1192,250 @@ class Gui:
 
     def _on_enabled_toggle(self) -> None:
         self._schedule_save()
+        self._refresh_tracker_states()
+
+    def _on_mouse_wheel(self, event):
+        widget = event.widget
+        while widget is not None:
+            area = getattr(widget, "_role_scroll_area", None)
+            if area is not None:
+                delta = getattr(event, "delta", 0)
+                if delta:
+                    units = -int(delta / 120)
+                    if units == 0:
+                        units = -1 if delta > 0 else 1
+                    area.scroll_by(units)
+                return "break"
+            widget = getattr(widget, "master", None)
+        return None
+
+    # -- tracker status / tooltips ---------------------------------------
+    def _bind_role_tooltip(self, widget, role: str) -> None:
+        widget.bind(
+            "<Enter>",
+            lambda _event, w=widget, r=role: self._show_tooltip(w, r),
+            add="+",
+        )
+        widget.bind("<Leave>", lambda _event: self._hide_tooltip(), add="+")
+
+    def _ensure_tooltip(self) -> None:
+        if self._tooltip_window is not None:
+            return
+        window = tk.Toplevel(self.root)
+        window.withdraw()
+        window.overrideredirect(True)
+        window.attributes("-topmost", True)
+        label = tk.Label(
+            window,
+            text="",
+            bg="#15131C",
+            fg=TEXT,
+            font=self.font_small,
+            padx=8,
+            pady=4,
+            highlightthickness=1,
+            highlightbackground=BORDER,
+        )
+        label.pack()
+        self._tooltip_window = window
+        self._tooltip_label = label
+
+    def _update_tooltip_text(self) -> None:
+        if self._tooltip_label is None or self._tooltip_role is None:
+            return
+        state = self._role_states.get(self._tooltip_role, "never")
+        try:
+            self._tooltip_label.configure(text=self._t(TRACKER_STATUS_TEXT[state]))
+        except tk.TclError:
+            pass
+
+    def _show_tooltip(self, widget, role: str) -> None:
+        if self._closed:
+            return
+        self._ensure_tooltip()
+        if self._tooltip_window is None or self._tooltip_label is None:
+            return
+        self._tooltip_role = role
+        self._tooltip_label.configure(
+            highlightbackground=ROLE_TOOLTIP_COLORS.get(role, BORDER)
+        )
+        self._update_tooltip_text()
+        try:
+            self._tooltip_window.update_idletasks()
+            x = widget.winfo_rootx()
+            y = widget.winfo_rooty() + widget.winfo_height() + 6
+            width = self._tooltip_window.winfo_reqwidth()
+            height = self._tooltip_window.winfo_reqheight()
+            x = max(4, min(x, self.root.winfo_screenwidth() - width - 4))
+            y = max(4, min(y, self.root.winfo_screenheight() - height - 4))
+            self._tooltip_window.geometry(f"+{x}+{y}")
+            self._tooltip_window.deiconify()
+            self._tooltip_window.lift()
+        except tk.TclError:
+            self._destroy_tooltip()
+
+    def _hide_tooltip(self) -> None:
+        if self._tooltip_window is not None:
+            try:
+                self._tooltip_window.withdraw()
+            except tk.TclError:
+                pass
+        self._tooltip_role = None
+
+    def _destroy_tooltip(self) -> None:
+        window, self._tooltip_window = self._tooltip_window, None
+        self._tooltip_label = None
+        self._tooltip_role = None
+        if window is not None:
+            try:
+                window.destroy()
+            except tk.TclError:
+                pass
+
+    def _role_has_offsets(self, role: str) -> bool:
+        offset = self.data["offsets"].get(role) or {}
+        for kind in ("pos", "rot"):
+            for value in offset.get(kind) or ():
+                try:
+                    if abs(float(value)) > 1e-9:
+                        return True
+                except (TypeError, ValueError):
+                    continue
+        return False
+
+    def _compute_role_state(self, role: str) -> str:
+        if role not in self._tracker_status_seen:
+            return "never"
+        if role not in self._tracker_status_connected:
+            return "lost"
+        if not (self.enabled_var.get() and self.role_vars[role].get()):
+            return "connected"
+        return "applied" if self._role_has_offsets(role) else "connected"
+
+    def _refresh_role_state(self, role: str) -> None:
+        state = self._compute_role_state(role)
+        self._role_states[role] = state
+        canvas = self.role_status_canvases.get(role)
+        oval = self.role_status_ovals.get(role)
+        if canvas is not None and oval is not None:
+            try:
+                canvas.itemconfigure(oval, fill=TRACKER_STATUS_COLORS[state])
+            except tk.TclError:
+                pass
+        if self._tooltip_role == role:
+            self._update_tooltip_text()
+
+    def _refresh_tracker_states(self) -> None:
+        for role in ROLE_ORDER:
+            self._refresh_role_state(role)
+
+    def _poll_tracker_status(self) -> None:
+        self._tracker_status_job = None
+        if self._closed:
+            return
+        self._update_tracker_status_from_file()
+        self._tracker_status_job = self.root.after(
+            TRACKER_STATUS_POLL_MS, self._poll_tracker_status
+        )
+
+    def _update_tracker_status_from_file(self) -> None:
+        status = None
+        try:
+            with open(self.bridge_status_path, encoding="utf-8") as fh:
+                status = json.load(fh)
+        except (OSError, ValueError, TypeError):
+            status = None
+
+        try:
+            timestamp = float(status.get("time", 0.0)) if isinstance(status, dict) else 0.0
+        except (TypeError, ValueError):
+            timestamp = 0.0
+        fresh = (
+            isinstance(status, dict)
+            and timestamp > 0.0
+            and time.time() - timestamp <= TRACKER_STATUS_MAX_AGE
+        )
+
+        if fresh:
+            trackers = status.get("trackers")
+            if not isinstance(trackers, list):
+                trackers = []
+            seen = status.get("seen_roles")
+            if not isinstance(seen, list):
+                seen = trackers
+            self._tracker_status_connected = {
+                role for role in TRACKER_ROLES if role in trackers
+            }
+            self._tracker_status_seen = {
+                role for role in TRACKER_ROLES if role in seen
+            }
+            self._tracker_status_seen.update(self._tracker_status_connected)
+            self._tracker_status_active = True
+        elif self._tracker_status_active:
+            self._tracker_status_connected = set()
+        else:
+            self._tracker_status_seen = set()
+            self._tracker_status_connected = set()
+        self._refresh_tracker_states()
+
+    def _apply_saved_autostart(self) -> None:
+        if self._closed:
+            return
+        if self.autostart_var.get():
+            return
+        try:
+            steamvr_setup.set_autostart_enabled(False)
+        except Exception:  # noqa: BLE001 - never block application startup
+            pass
+
+    def _on_autostart_toggle(self) -> None:
+        enabled = bool(self.autostart_var.get())
+        previous = bool(self._settings.get("autostart", True))
+        self._settings["autostart"] = enabled
+        try:
+            save_settings(self._settings)
+        except Exception as exc:  # noqa: BLE001
+            self._settings["autostart"] = previous
+            self.autostart_var.set(previous)
+            messagebox.showerror(
+                APP_TITLE,
+                self._t("Could not save autostart: {error}", error=exc),
+                parent=self.root,
+            )
+            return
+        try:
+            steamvr_setup.set_autostart_enabled(enabled)
+        except Exception as exc:  # noqa: BLE001
+            self._settings["autostart"] = previous
+            self.autostart_var.set(previous)
+            try:
+                save_settings(self._settings)
+            except Exception:  # noqa: BLE001
+                pass
+            try:
+                steamvr_setup.set_autostart_enabled(previous)
+            except Exception:  # noqa: BLE001
+                pass
+            messagebox.showerror(
+                APP_TITLE,
+                self._t("Could not update autostart: {error}", error=exc),
+                parent=self.root,
+            )
+
+    def _on_tray_minimize_toggle(self) -> None:
+        enabled = bool(self.tray_minimize_var.get())
+        previous = bool(self._settings.get("minimize_to_tray", True))
+        self._settings["minimize_to_tray"] = enabled
+        try:
+            save_settings(self._settings)
+        except Exception as exc:  # noqa: BLE001
+            self._settings["minimize_to_tray"] = previous
+            self.tray_minimize_var.set(previous)
+            messagebox.showerror(
+                APP_TITLE,
+                self._t("Could not save minimize to tray: {error}", error=exc),
+                parent=self.root,
+            )
 
     def _reset_tracker(self, role: str) -> None:
         self.data["offsets"][role] = {
@@ -945,6 +1446,12 @@ class Gui:
         self._schedule_save()
 
     def _reset_all(self) -> None:
+        if not messagebox.askyesno(
+            APP_TITLE,
+            self._t("Reset all tracker offsets to zero?\n\nThis cannot be undone."),
+            parent=self.root,
+        ):
+            return
         for role in ROLE_ORDER:
             self.data["offsets"][role] = {"pos": [0.0, 0.0, 0.0], "rot": [0.0, 0.0, 0.0]}
         self._load_all_roles()
@@ -1036,7 +1543,7 @@ class Gui:
             self._tray_poll_job = self.root.after(100, self._poll_tray_actions)
 
     def _on_window_close(self) -> None:
-        if self._tray_icon is None:
+        if self._tray_icon is None or not self.tray_minimize_var.get():
             self._close()
             return
         self._hide_to_tray()
@@ -1044,6 +1551,7 @@ class Gui:
     def _hide_to_tray(self) -> None:
         if self._closed:
             return
+        self._hide_tooltip()
         if self._pending_save is not None:
             try:
                 self.root.after_cancel(self._pending_save)
@@ -1071,6 +1579,13 @@ class Gui:
             return
         self._closed = True
         self._stop_tray()
+        self._destroy_tooltip()
+        if self._tracker_status_job is not None:
+            try:
+                self.root.after_cancel(self._tracker_status_job)
+            except Exception:  # noqa: BLE001
+                pass
+            self._tracker_status_job = None
         if self._content_fit_job is not None:
             self.root.after_cancel(self._content_fit_job)
         if self._pending_save is not None:

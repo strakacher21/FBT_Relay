@@ -59,6 +59,9 @@ private:
     bool did_vibrate_ = false;
     float vibrate_anim_state_ = 0.f;
     bool override_was_sent_ = false;
+    bool has_position_ = false;
+    bool position_timed_out_ = false;
+    std::chrono::steady_clock::time_point last_position_{};
 
     vr::VRInputComponentHandle_t haptic_component_ = 0;
     vr::VRInputComponentHandle_t system_click_component_ = 0;

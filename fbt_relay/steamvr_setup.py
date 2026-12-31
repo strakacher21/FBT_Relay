@@ -418,7 +418,40 @@ def _backup_path(path: Path) -> Path:
     return backup
 
 
-def register_for_current_install(quiet: bool = False) -> Dict[str, Any]:
+def _configured_autostart() -> bool:
+    """Return the saved autostart preference, defaulting to enabled."""
+    try:
+        from .config import load_settings
+
+        return bool(load_settings().get("autostart", True))
+    except Exception:  # noqa: BLE001 - a broken settings file keeps autostart on
+        return True
+
+
+def _write_autolaunch(steam_config: Path, enabled: bool) -> bool:
+    """Update SteamVR's autolaunch flag while keeping the app registration."""
+    vrappconfig_dir = steam_config / "vrappconfig"
+    vrappconfig_dir.mkdir(parents=True, exist_ok=True)
+    vrappconfig = vrappconfig_dir / f"{APP_KEY}.vrappconfig"
+    data: Dict[str, Any] = {}
+    if vrappconfig.is_file():
+        existing = _read_json(vrappconfig)
+        if existing:
+            data.update(existing)
+    data["autolaunch"] = bool(enabled)
+    data.setdefault("last_launch_time", "0")
+    vrappconfig_text = json.dumps(data, indent=3) + "\n"
+    existing_vrappconfig = vrappconfig.read_text(encoding="utf-8") if vrappconfig.is_file() else ""
+    if existing_vrappconfig != vrappconfig_text:
+        vrappconfig.write_text(vrappconfig_text, encoding="utf-8")
+        return True
+    return False
+
+
+def register_for_current_install(
+    quiet: bool = False, autostart: bool = True
+) -> Dict[str, Any]:
+    """Register the app with SteamVR and set its autolaunch preference."""
     binary, arguments, working_directory = _launch_spec()
     if not binary.is_file():
         raise FileNotFoundError(f"FBT Relay executable not found: {binary}")
@@ -467,13 +500,8 @@ def register_for_current_install(quiet: bool = False) -> Dict[str, Any]:
         appconfig["manifest_paths"] = paths
         appconfig_path.write_text(json.dumps(appconfig, indent=3) + "\n", encoding="utf-8")
 
-    vrappconfig_dir = steam_config / "vrappconfig"
-    vrappconfig_dir.mkdir(parents=True, exist_ok=True)
-    vrappconfig = vrappconfig_dir / f"{APP_KEY}.vrappconfig"
-    vrappconfig_text = json.dumps({"autolaunch": True, "last_launch_time": "0"}, indent=3) + "\n"
-    existing_vrappconfig = vrappconfig.read_text(encoding="utf-8") if vrappconfig.is_file() else ""
-    if existing_vrappconfig != vrappconfig_text:
-        vrappconfig.write_text(vrappconfig_text, encoding="utf-8")
+    autolaunch_changed = _write_autolaunch(steam_config, autostart)
+    vrappconfig = steam_config / "vrappconfig" / f"{APP_KEY}.vrappconfig"
 
     result = {
         "binary": str(binary),
@@ -482,7 +510,51 @@ def register_for_current_install(quiet: bool = False) -> Dict[str, Any]:
         "appconfig": str(appconfig_path),
         "backup": backup_text,
         "vrappconfig": str(vrappconfig),
+        "autolaunch": bool(autostart),
         "changed": bool(manifest_changed or appconfig_changed),
+        "autolaunch_changed": autolaunch_changed,
+    }
+    if not quiet:
+        for label, value in result.items():
+            print(f"{label}: {value}")
+    return result
+
+
+def set_autostart_enabled(enabled: bool, quiet: bool = True) -> Dict[str, Any]:
+    """Enable or disable FBT Relay starting together with SteamVR."""
+    if enabled:
+        return register_for_current_install(quiet=quiet, autostart=True)
+
+    try:
+        steam_config = _steam_config_dir()
+        vrappconfig = steam_config / "vrappconfig" / f"{APP_KEY}.vrappconfig"
+        if not vrappconfig.is_file() and not MANIFEST_PATH.is_file():
+            result = {
+                "enabled": False,
+                "changed": False,
+                "reason": "FBT Relay is not registered with SteamVR",
+                "vrappconfig": str(vrappconfig),
+            }
+            if not quiet:
+                for label, value in result.items():
+                    print(f"{label}: {value}")
+            return result
+        changed = _write_autolaunch(steam_config, False)
+    except FileNotFoundError:
+        result = {
+            "enabled": False,
+            "changed": False,
+            "reason": "Steam config directory was not found",
+        }
+        if not quiet:
+            for label, value in result.items():
+                print(f"{label}: {value}")
+        return result
+
+    result = {
+        "enabled": False,
+        "changed": changed,
+        "vrappconfig": str(vrappconfig),
     }
     if not quiet:
         for label, value in result.items():
@@ -569,7 +641,9 @@ def install_integration(quiet: bool = False) -> Dict[str, Any]:
         except Exception as exc:  # noqa: BLE001 - report both integration parts
             errors.append(f"driver: {exc}")
     try:
-        results["autostart"] = register_for_current_install(quiet=True)
+        results["autostart"] = register_for_current_install(
+            quiet=True, autostart=_configured_autostart()
+        )
     except Exception as exc:  # noqa: BLE001
         errors.append(f"autostart: {exc}")
     if errors:
@@ -579,7 +653,11 @@ def install_integration(quiet: bool = False) -> Dict[str, Any]:
     _log(f"install-integration OK: {results['driver']['driver']} -> {results['autostart']['binary']}")
     if not quiet:
         print(f"driver: {results['driver']['driver']}")
-        print(f"autostart: {results['autostart']['binary']} {results['autostart']['arguments']}")
+        print(
+            f"autostart: {results['autostart']['binary']} "
+            f"{results['autostart']['arguments']} "
+            f"enabled={results['autostart']['autolaunch']}"
+        )
         print(f"manifest: {results['autostart']['manifest']}")
         print(f"backup: {results['autostart']['backup'] or '-'}")
     return results

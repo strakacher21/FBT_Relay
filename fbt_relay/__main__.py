@@ -157,6 +157,18 @@ def cmd_remove_integration(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_uninstall(args: argparse.Namespace) -> int:
+    from .uninstall import launch_uninstaller
+
+    return launch_uninstaller()
+
+
+def cmd_uninstall_worker(args: argparse.Namespace) -> int:
+    from .uninstall import run_worker
+
+    return run_worker(args.install_dir, args.cleanup)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="FBT Relay", description="VRChat full-body calibration helper")
     parser.add_argument("--version", action="version", version=f"FBT Relay v{__version__}")
@@ -236,6 +248,16 @@ def build_parser() -> argparse.ArgumentParser:
     remove.add_argument("--quiet", action="store_true", help=argparse.SUPPRESS)
     remove.add_argument("--best-effort", action="store_true", help=argparse.SUPPRESS)
     remove.set_defaults(func=cmd_remove_integration)
+
+    uninstall = sub.add_parser("uninstall", help="uninstall FBT Relay")
+    uninstall.add_argument("--quiet", action="store_true", help=argparse.SUPPRESS)
+    uninstall.set_defaults(func=cmd_uninstall)
+
+    uninstall_worker = sub.add_parser("uninstall-worker", help=argparse.SUPPRESS)
+    uninstall_worker.add_argument("--install-dir", required=True, help=argparse.SUPPRESS)
+    uninstall_worker.add_argument("--cleanup", default="", help=argparse.SUPPRESS)
+    uninstall_worker.add_argument("--quiet", action="store_true", help=argparse.SUPPRESS)
+    uninstall_worker.set_defaults(func=cmd_uninstall_worker)
 
     return parser
 

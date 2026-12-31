@@ -62,6 +62,8 @@ class Bridge:
         self.running = False
         self.sent_frames = 0
         self.last_status = 0.0
+        self._status_write = 0.0
+        self._seen_roles: set[str] = set()
         self.last_devices: Dict[str, object] = {}
         self._next_pipe_try = 0.0
         self.calibration_until = 0.0
@@ -139,7 +141,7 @@ class Bridge:
         offsets = profile.get("offsets", {})
         canon = self._canonical_live_offsets(devices) if self.tpose_mode == "canonical" else None
         custom = self._load_custom_offsets()
-        custom_enabled = bool(custom.get("enabled", True)) if custom else False
+        custom_enabled = bool(custom.get("enabled", True)) if custom else True
         custom_offsets = (custom.get("offsets") or {}) if (custom and custom_enabled) else {}
         right, up, forward = self._body_yaw_basis(devices)
         src_offsets = canon
@@ -151,7 +153,7 @@ class Bridge:
         reference_ready = bool(self._abs_offsets_hmd and self._abs_rotations)
         for role, vr_index in index.items():
             if self.tpose_mode == "canonical":
-                if not reference_ready or role not in self._enabled_roles:
+                if not reference_ready:
                     views.append((vr_index - 1, False, [0.0] * 12))
                     continue
                 if role not in self._canonical_roles:
@@ -161,11 +163,16 @@ class Bridge:
             if device is None:
                 views.append((vr_index - 1, False, [0.0] * 12))
                 continue
-            off = offsets.get(role, {})
+            role_enabled = role in self._enabled_roles and custom_enabled
+            off = offsets.get(role, {}) if role_enabled else {}
             pos_off = off.get("pos", [0.0, 0.0, 0.0])
             rot_off = off.get("rot", [0.0, 0.0, 0.0])
-            woff = (src_offsets or {}).get(role) or [0.0, 0.0, 0.0]
-            coff = custom_offsets.get(role) or {}
+            woff = (
+                ((src_offsets or {}).get(role) or [0.0, 0.0, 0.0])
+                if role_enabled
+                else [0.0, 0.0, 0.0]
+            )
+            coff = (custom_offsets.get(role) or {}) if role_enabled else {}
             cpos = coff.get("pos") or [0.0, 0.0, 0.0]
             crot = coff.get("rot") or [0.0, 0.0, 0.0]
             cworld = [
@@ -274,7 +281,7 @@ class Bridge:
                     self._world_offsets = None
                     missing = [
                         r
-                        for r in self._enabled_roles
+                        for r in TRACKER_ROLES
                         if not (self._abs_offsets_hmd and r in self._abs_offsets_hmd and self._abs_rotations and r in self._abs_rotations)
                     ]
                     if missing:
@@ -381,13 +388,20 @@ class Bridge:
 
     @staticmethod
     def _yaw_basis(hm):
-        """Horizontal basis from a tracker/HMD matrix (yaw only)."""
-        fx, fz = -hm[2], -hm[10]
-        n = math.hypot(fx, fz)
+        """Horizontal basis from body yaw, stable while lying down."""
+        r00, r02, r20, r22 = hm[0], hm[2], hm[8], hm[10]
+        sin_yaw = r02 - r20
+        cos_yaw = r00 + r22
+        n = math.hypot(sin_yaw, cos_yaw)
         if n < 1e-6:
-            fx, fz, n = 0.0, -1.0, 1.0
-        fx, fz = fx / n, fz / n
-        return ((-fz, 0.0, fx), (0.0, 1.0, 0.0), (fx, 0.0, fz))
+            return (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, -1.0)
+        sin_yaw /= n
+        cos_yaw /= n
+        return (
+            (cos_yaw, 0.0, -sin_yaw),
+            (0.0, 1.0, 0.0),
+            (-sin_yaw, 0.0, -cos_yaw),
+        )
 
     def _body_yaw_basis(self, devices) -> tuple:
         """Basis for body-relative offsets; never follow the live HMD yaw."""
@@ -454,6 +468,26 @@ class Bridge:
             except Exception as exc:  # noqa: BLE001
                 print(f"[custom] cannot load offsets: {exc}")
         return self._custom_offsets
+
+    def _write_bridge_status(self, profile: dict, devices: Dict[str, object]) -> None:
+        connected = sorted(k for k in devices if k != "HMD")
+        self._seen_roles.update(connected)
+        payload = {
+            "time": time.time(),
+            "mode": self.tpose_mode,
+            "trackers": connected,
+            "seen_roles": sorted(self._seen_roles),
+            "enabled_roles": list(self._enabled_roles),
+            "canonical_roles": sorted(self._canonical_roles),
+            "reference": self._reference_source,
+        }
+        try:
+            temporary = self.bridge_status_path + ".tmp"
+            with open(temporary, "w", encoding="utf-8") as fh:
+                json.dump(payload, fh)
+            os.replace(temporary, self.bridge_status_path)
+        except OSError:
+            pass
 
     def _compute_world_offsets(self) -> None:
         devices = self.last_devices or {}
@@ -530,7 +564,7 @@ class Bridge:
             hmd_pos = (hm[3], hm[7], hm[11])
             targets = {}
             for role, o in self._abs_offsets_hmd.items():
-                if role not in self._enabled_roles or role not in self._canonical_roles:
+                if role not in self._canonical_roles or role not in devices:
                     continue
                 targets[role] = [
                     hmd_pos[i] + right[i] * float(o[0]) + up[i] * float(o[1]) + forward[i] * float(o[2])
@@ -792,6 +826,12 @@ class Bridge:
             self._sweep_n = getattr(self, "_sweep_n", 0) + 1
             if self._sweep_n % 12 == 0:
                 print(f"[calib] sweep waist_y={waist_y:.3f}")
+        if tpose:
+            tpose = {
+                role: pose
+                for role, pose in tpose.items()
+                if role in devices
+            }
         views = []
         for role, vr_index in index.items():
             pose = tpose.get(role)
@@ -854,6 +894,7 @@ class Bridge:
         if self.sink == "driver":
             threading.Thread(target=self.watch_vrchat_log, daemon=True, name="vrchat-log").start()
         self.running = True
+        self._load_custom_offsets()
         frame_time = 1.0 / self.rate
         next_frame = time.monotonic()
         try:
@@ -889,13 +930,20 @@ class Bridge:
                     else:
                         self.send_to_driver(devices, profile)
                 else:
+                    global_offsets_enabled = bool(
+                        (self._custom_offsets or {}).get("enabled", True)
+                    )
                     for role, device in devices.items():
                         if role == "HMD":
                             continue
                         vr_index = index.get(role)
                         if not vr_index:
                             continue
-                        off = offsets.get(role, {})
+                        off = (
+                            offsets.get(role, {})
+                            if role in self._enabled_roles and global_offsets_enabled
+                            else {}
+                        )
                         pos = [device.position[i] + float(off.get("pos", [0, 0, 0])[i]) for i in range(3)]
                         if profile.get("send_rotation", True):
                             rot = [device.rotation_euler[i] + float(off.get("rot", [0, 0, 0])[i]) for i in range(3)]
@@ -915,25 +963,13 @@ class Bridge:
                 if now - self._roles_check >= 0.5:
                     self._roles_check = now
                     self._reload_settings_roles()
+                if now - self._status_write >= 0.5:
+                    self._status_write = now
+                    self._write_bridge_status(profile, devices)
                 if now - self.last_status >= 5.0:
                     self.last_status = now
                     roles = ", ".join(sorted(k for k in devices if k != "HMD")) or "none"
                     print(f"[status] trackers: {roles} | avatar: {self.avatar_id or '-'} | profile: {profile.get('name')}")
-                    try:
-                        with open(self.bridge_status_path, "w", encoding="utf-8") as fh:
-                            json.dump(
-                                {
-                                    "time": time.time(),
-                                    "mode": self.tpose_mode,
-                                    "trackers": sorted(k for k in devices if k != "HMD"),
-                                    "enabled_roles": list(self._enabled_roles),
-                                    "canonical_roles": sorted(self._canonical_roles),
-                                    "reference": self._reference_source,
-                                },
-                                fh,
-                            )
-                    except OSError:
-                        pass
 
                 next_frame += frame_time
                 sleep = next_frame - time.monotonic()

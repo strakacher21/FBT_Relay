@@ -5,8 +5,7 @@ DEFAULT_LANGUAGE = "en"
 LANGUAGES = {"en": "English", "ru": "Русский"}
 
 _RU = {
-    # Trackers & Offsets window
-    "Trackers & Offsets": "Трекеры и смещения",
+    # Main window
     "Reset All": "Сбросить всё",
     "Import Offsets…": "Импорт смещений…",
     "Export Offsets…": "Экспорт смещений…",
@@ -15,12 +14,22 @@ _RU = {
     "Position (cm)": "Позиция (см)",
     "Rotation (°)": "Поворот (°)",
     "Language": "Язык",
+    "Autostart FBT Relay": "Автозапуск FBT Relay",
+    "Minimize to tray": "Свернуть в трей",
+    "Offsets": "Смещения",
+    "Not connected": "Не подключен",
+    "Connection lost": "Связь потеряна",
+    "Connected · No offsets applied": "Подключён · Без смещений",
+    "Connected · Offsets applied": "Подключён · Со смещениями",
     "Saved": "Сохранено",
     "Exported": "Экспортировано",
     "Imported": "Импортировано",
     "Save failed: {error}": "Ошибка сохранения: {error}",
     "Could not save tracker roles: {error}": "Не удалось сохранить роли трекеров: {error}",
     "Could not save language: {error}": "Не удалось сохранить язык: {error}",
+    "Could not save autostart: {error}": "Не удалось сохранить автозапуск: {error}",
+    "Could not update autostart: {error}": "Не удалось изменить автозапуск: {error}",
+    "Could not save minimize to tray: {error}": "Не удалось сохранить сворачивание в трей: {error}",
     "Export offset settings": "Экспорт настроек смещений",
     "Import offset settings": "Импорт настроек смещений",
     "All files": "Все файлы",
@@ -31,6 +40,7 @@ _RU = {
     "JSON object expected": "Ожидался JSON-объект",
     "Missing offsets object": "Отсутствует объект offsets",
     "{role} must be an object": "{role}: ожидался объект",
+    "Reset all tracker offsets to zero?\n\nThis cannot be undone.": "Сбросить все смещения трекеров?\n\nЭто действие нельзя отменить.",
     # Tracker roles
     "Waist": "Талия",
     "Chest": "Грудь",

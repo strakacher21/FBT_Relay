@@ -15,6 +15,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 
 #include <openvr_driver.h>
 #include <simdjson.h>
@@ -82,7 +83,11 @@ public:
         if (serial.rfind(prefix, 0) != 0) {
             return;
         }
-        const auto it = offsets_.find(serial.substr(prefix.size()));
+        const std::string role = serial.substr(prefix.size());
+        if (!RoleEnabledLocked(role)) {
+            return;
+        }
+        const auto it = offsets_.find(role);
         if (it == offsets_.end()) {
             return;
         }
@@ -101,23 +106,27 @@ public:
             body = q;
         }
 
-        // Incoming quaternions use OpenVR axes: +Y up, -Z forward.  Take the
-        // horizontal projection of the body's forward vector, exactly as
-        // Bridge._yaw_basis() does with the tracker matrix.
+        // Incoming quaternions use OpenVR axes: +Y up, -Z forward.  Extract the
+        // body's yaw with a swing-twist decomposition around the vertical axis.
+        // Projecting the forward vector onto the horizontal plane becomes
+        // unstable when the torso is nearly vertical (lying down), flipping the
+        // right/forward axes and making offset positions slide sideways.
         const Quat& b = *body;
-        double fx = -2.0 * (b.x * b.z + b.w * b.y);
-        double fz = 2.0 * (b.x * b.x + b.y * b.y) - 1.0;
-        const double n = std::hypot(fx, fz);
-        if (n < 1e-6) {
-            fx = 0.0;
-            fz = -1.0;
+        const double twist_norm = std::hypot(b.w, b.y);
+        std::array<double, 3> right = last_right_;
+        std::array<double, 3> forward = last_forward_;
+        if (twist_norm > 1e-6) {
+            const double inv = 1.0 / (twist_norm * twist_norm);
+            const double cos_yaw = (b.w * b.w - b.y * b.y) * inv;
+            const double sin_yaw = 2.0 * b.w * b.y * inv;
+            right = { cos_yaw, 0.0, -sin_yaw };
+            forward = { -sin_yaw, 0.0, -cos_yaw };
+            last_right_ = right;
+            last_forward_ = forward;
         } else {
-            fx /= n;
-            fz /= n;
+            // Upside-down torso: keep the last stable horizontal heading.
         }
-        const std::array<double, 3> right{ -fz, 0.0, fx };
         const std::array<double, 3> up{ 0.0, 1.0, 0.0 };
-        const std::array<double, 3> forward{ fx, 0.0, fz };
 
         const auto& o = it->second;
         const double in_px = px, in_py = py, in_pz = pz;
@@ -167,13 +176,32 @@ private:
         return std::string(appdata) + "\\vrcal\\custom_offsets.json";
     }
 
+    static std::string SettingsPath() {
+        const char* appdata = std::getenv("APPDATA");
+        if (!appdata) {
+            return {};
+        }
+        return std::string(appdata) + "\\vrcal\\settings.json";
+    }
+
+    bool RoleEnabledLocked(std::string_view role) const {
+        if (!roles_filter_active_) {
+            return true;
+        }
+        return enabled_roles_.find(std::string(role)) != enabled_roles_.end();
+    }
+
     void RefreshLocked() {
         const auto now = std::chrono::steady_clock::now();
         if (now - last_check_ < std::chrono::milliseconds(100)) {
             return;
         }
         last_check_ = now;
+        RefreshOffsetsLocked();
+        RefreshRolesLocked();
+    }
 
+    void RefreshOffsetsLocked() {
         const std::string path = ConfigPath();
         std::error_code ec;
         const auto mtime = std::filesystem::last_write_time(path, ec);
@@ -242,16 +270,61 @@ private:
         vr::VRDriverLog()->Log("fbtrelay takeover: custom offsets loaded\n");
     }
 
+    void RefreshRolesLocked() {
+        const std::string path = SettingsPath();
+        std::error_code ec;
+        const auto mtime = std::filesystem::last_write_time(path, ec);
+        if (ec) {
+            roles_filter_active_ = false;
+            enabled_roles_.clear();
+            settings_mtime_ = {};
+            return;
+        }
+        if (mtime == settings_mtime_) {
+            return;
+        }
+        settings_mtime_ = mtime;
+
+        simdjson::dom::parser parser;
+        simdjson::dom::element doc;
+        if (parser.load(path).get(doc) != simdjson::SUCCESS) {
+            return;
+        }
+
+        simdjson::dom::array roles;
+        if (doc["roles"].get_array().get(roles) != simdjson::SUCCESS) {
+            roles_filter_active_ = false;
+            enabled_roles_.clear();
+            return;
+        }
+
+        std::unordered_set<std::string> parsed;
+        for (auto value : roles) {
+            std::string_view role;
+            if (value.get_string().get(role) == simdjson::SUCCESS) {
+                parsed.emplace(role);
+            }
+        }
+        enabled_roles_ = std::move(parsed);
+        roles_filter_active_ = true;
+        vr::VRDriverLog()->Log("fbtrelay takeover: tracker roles loaded\n");
+    }
+
     std::mutex mutex_;
     std::unordered_map<std::string, Offset> offsets_;
+    std::unordered_set<std::string> enabled_roles_;
+    bool roles_filter_active_ = false;
     bool enabled_ = false;
     std::chrono::steady_clock::time_point last_check_{};
     std::filesystem::file_time_type file_mtime_{};
+    std::filesystem::file_time_type settings_mtime_{};
 
     Quat waist_;
     Quat chest_;
     std::chrono::steady_clock::time_point waist_at_{};
     std::chrono::steady_clock::time_point chest_at_{};
+    std::array<double, 3> last_right_{ 1.0, 0.0, 0.0 };
+    std::array<double, 3> last_forward_{ 0.0, 0.0, -1.0 };
     int debug_remaining_ = 0;
 };
 

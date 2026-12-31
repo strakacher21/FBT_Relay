@@ -18,6 +18,21 @@ void SlimeVRDriver::TrackerDevice::Update() {
     if (device_index_ == vr::k_unTrackedDeviceIndexInvalid)
         return;
 
+    constexpr auto kPositionTimeout = std::chrono::milliseconds(1500);
+    const auto now = std::chrono::steady_clock::now();
+    if (has_position_ && !position_timed_out_ && now - last_position_ > kPositionTimeout) {
+        // The tracker stopped sending positions (for example, its battery ran
+        // out).  Mark it disconnected instead of keeping the last pose alive.
+        position_timed_out_ = true;
+        override_was_sent_ = false;
+        vr::DriverPose_t pose = IVRDevice::MakeDefaultPose(false, false);
+        pose.result = vr::TrackingResult_Running_OutOfRange;
+        last_pose_ = pose;
+        last_pose_atomic_ = pose;
+        GetDriver()->GetDriverHost()->TrackedDevicePoseUpdated(device_index_, pose, sizeof(vr::DriverPose_t));
+        logger_->Log("Tracker {} position timed out; marking disconnected", serial_);
+    }
+
     if (override_was_sent_) {
         vr::HmdMatrix34_t unused{};
         bool valid = false;
@@ -55,6 +70,10 @@ void SlimeVRDriver::TrackerDevice::Update() {
 void SlimeVRDriver::TrackerDevice::PositionMessage(messages::Position& position) {
     if (device_index_ == vr::k_unTrackedDeviceIndexInvalid)
         return;
+
+    last_position_ = std::chrono::steady_clock::now();
+    has_position_ = true;
+    position_timed_out_ = false;
 
 #ifdef _DEBUG
 #define CHECK_CLASSIFICATION(D)                                                                    \
@@ -159,6 +178,10 @@ void SlimeVRDriver::TrackerDevice::SendPose(const vr::DriverPose_t& live_pose) {
         // the old fbtrelay:// proxy driver expected it.  Keep identity
         // world-from-driver transforms so SteamVR interprets the matrix in the
         // same space as the original SlimeVR driver's virtual trackers.
+        if (!valid) {
+            last_pose_ = IVRDevice::MakeDefaultPose(false, false);
+            last_pose_.result = vr::TrackingResult_Running_OutOfRange;
+        }
         vr::DriverPose_t pose = IVRDevice::MakeDefaultPose(valid, valid);
         pose.vecWorldFromDriverTranslation[0] = 0.0;
         pose.vecWorldFromDriverTranslation[1] = 0.0;
@@ -214,18 +237,26 @@ void SlimeVRDriver::TrackerDevice::StatusMessage(messages::TrackerStatus& status
     vr::DriverPose_t pose = last_pose_;
     switch (status.status()) {
     case messages::TrackerStatus_Status_OK:
+        has_position_ = true;
+        position_timed_out_ = false;
+        last_position_ = std::chrono::steady_clock::now();
         pose.deviceIsConnected = true;
         pose.poseIsValid = true;
+        pose.result = vr::TrackingResult_Running_OK;
         break;
     case messages::TrackerStatus_Status_DISCONNECTED:
+        has_position_ = false;
+        position_timed_out_ = true;
         pose.deviceIsConnected = false;
         pose.poseIsValid = false;
+        pose.result = vr::TrackingResult_Running_OutOfRange;
         break;
     case messages::TrackerStatus_Status_ERROR:
     case messages::TrackerStatus_Status_BUSY:
     default:
         pose.deviceIsConnected = true;
         pose.poseIsValid = false;
+        pose.result = vr::TrackingResult_Running_OutOfRange;
         break;
     }
 

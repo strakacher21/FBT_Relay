@@ -7,13 +7,14 @@
 
 #define AppName "FBT Relay"
 #define AppExeName "FBT_Relay.exe"
+#define AppPublisher "FBT Relay"
 
 [Setup]
 AppId={{895C4370-68F7-4630-8914-609ACE54D38A}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
-AppPublisher=FBT Relay
+AppPublisher={#AppPublisher}
 VersionInfoVersion={#AppVersionNumeric}
 VersionInfoCompany=FBT Relay
 VersionInfoDescription=FBT Relay Setup
@@ -37,11 +38,25 @@ WizardStyle=modern
 CloseApplications=force
 RestartApplications=no
 AllowNoIcons=yes
+ShowLanguageDialog=yes
+Uninstallable=no
+CreateUninstallRegKey=no
 SourceDir=..
 
 [Languages]
 Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
+
+[Registry]
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Uninstall\{{895C4370-68F7-4630-8914-609ACE54D38A}_is1"; ValueType: string; ValueName: "DisplayName"; ValueData: "{#AppName}"
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Uninstall\{{895C4370-68F7-4630-8914-609ACE54D38A}_is1"; ValueType: string; ValueName: "DisplayVersion"; ValueData: "{#AppVersion}"
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Uninstall\{{895C4370-68F7-4630-8914-609ACE54D38A}_is1"; ValueType: string; ValueName: "Publisher"; ValueData: "{#AppPublisher}"
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Uninstall\{{895C4370-68F7-4630-8914-609ACE54D38A}_is1"; ValueType: string; ValueName: "DisplayIcon"; ValueData: "{app}\{#AppExeName}"
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Uninstall\{{895C4370-68F7-4630-8914-609ACE54D38A}_is1"; ValueType: string; ValueName: "InstallLocation"; ValueData: "{app}"
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Uninstall\{{895C4370-68F7-4630-8914-609ACE54D38A}_is1"; ValueType: string; ValueName: "UninstallString"; ValueData: """{app}\{#AppExeName}"" uninstall"
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Uninstall\{{895C4370-68F7-4630-8914-609ACE54D38A}_is1"; ValueType: string; ValueName: "QuietUninstallString"; ValueData: """{app}\{#AppExeName}"" uninstall --quiet"
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Uninstall\{{895C4370-68F7-4630-8914-609ACE54D38A}_is1"; ValueType: dword; ValueName: "NoModify"; ValueData: "1"
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Uninstall\{{895C4370-68F7-4630-8914-609ACE54D38A}_is1"; ValueType: dword; ValueName: "NoRepair"; ValueData: "1"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
@@ -59,6 +74,11 @@ Source: "README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "README.ru.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "fbt_relay_screenshot.png"; DestDir: "{app}"; Flags: ignoreversion
 
+[InstallDelete]
+Type: files; Name: "{app}\unins*.exe"
+Type: files; Name: "{app}\unins*.dat"
+Type: files; Name: "{app}\unins*.msg"
+
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"; Comment: "FBT Relay"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"; Tasks: desktopicon
@@ -66,6 +86,3 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; WorkingDir: "
 [Run]
 Filename: "{app}\{#AppExeName}"; Parameters: "install-integration --quiet --best-effort"; Description: "Registering SteamVR driver and autostart"; StatusMsg: "Registering SteamVR driver and autostart..."; Flags: runhidden waituntilterminated
 Filename: "{app}\{#AppExeName}"; Description: "{cm:LaunchProgram,FBT Relay}"; Flags: nowait postinstall skipifsilent
-
-[UninstallRun]
-Filename: "{app}\{#AppExeName}"; Parameters: "remove-integration --quiet --best-effort"; RunOnceId: "RemoveFbtRelayIntegration"; Flags: runhidden waituntilterminated

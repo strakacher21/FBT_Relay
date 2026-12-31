@@ -80,8 +80,15 @@ script after such an update.
 - The takeover driver only applies `custom_offsets.json` (the GUI offsets).
   The legacy profile offsets / optional `body_offsets.json` are not applied
   in the driver yet.
-- The GUI trackers switch does not hide the original SlimeVR devices; it only
-  affects the calibration T-pose.
+- The GUI **Offsets** switches are read from `settings.json`. A role with
+  **Offsets** disabled keeps its original SlimeVR pose, stays visible, and is
+  still present during calibration; FBT Relay simply does not apply offsets to
+  it. The global **Apply offsets** switch disables offsets for every role.
+- Tracker positions have a 1.5-second watchdog. If a tracker disappears from
+  SlimeVR and stops sending poses, the driver marks its SteamVR device
+  disconnected instead of leaving the avatar frozen at the last pose. Positions
+  resume the device automatically; the next VRChat calibration excludes the
+  missing tracker.
 - If `fbtrelay` is registered by a future FBT Relay install or
   `install-integration`, remove it again with
   `vrpathreg removedriver <FBT Relay dir>\driver`; while takeover is installed
