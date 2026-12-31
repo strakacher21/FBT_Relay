@@ -21,6 +21,7 @@ except Exception:  # noqa: BLE001 - the app still opens without a tray backend
 from .config import TRACKER_ROLES, data_dir, load_settings, save_settings
 from .i18n import LANGUAGES, normalize_language, tr
 from . import steamvr_setup
+from . import templates as template_store
 
 CARD = "#211E2D"
 BG = CARD
@@ -111,6 +112,7 @@ TRACKER_STATUS_TEXT = {
 }
 TRACKER_STATUS_POLL_MS = 500
 TRACKER_STATUS_MAX_AGE = 5.0
+TEMPLATE_ACTIVE_OUTLINE = "#3F9E96"
 
 POS_AXES = [
     ("Right", -50.0, 50.0, 0.5),
@@ -299,6 +301,386 @@ class RoleScrollArea(ctk.CTkFrame):
         super().destroy()
 
 
+class TemplateStrip(ctk.CTkFrame):
+    """Horizontally scrollable template list with optional overflow menu."""
+
+    def __init__(self, master, overflow_command, font) -> None:
+        super().__init__(master, fg_color="transparent", width=230, height=32)
+        self.grid_propagate(False)
+        self.grid_rowconfigure(0, weight=1)
+        self.grid_rowconfigure(1, weight=0)
+        self.grid_columnconfigure(0, weight=1)
+        self.grid_columnconfigure(1, weight=0)
+
+        self.canvas = tk.Canvas(
+            self,
+            bg=CARD,
+            highlightthickness=0,
+            bd=0,
+            height=24,
+            xscrollincrement=24,
+        )
+        self.canvas.grid(row=0, column=0, sticky="nsew")
+        self.scrollbar = ctk.CTkScrollbar(
+            self,
+            orientation="horizontal",
+            command=self.canvas.xview,
+            height=7,
+            fg_color=CARD,
+            button_color=TRACK_INACTIVE,
+            button_hover_color=ACCENT,
+        )
+        self.scrollbar.grid(
+            row=1, column=0, sticky="ew", padx=(0, 4), pady=(1, 0)
+        )
+        self.scrollbar.grid_remove()
+        self.canvas.configure(xscrollcommand=self.scrollbar.set)
+
+        self.body = ctk.CTkFrame(self.canvas, fg_color="transparent")
+        self.body._template_scroll_area = self
+        self._window_id = self.canvas.create_window(
+            (0, 0), window=self.body, anchor="nw"
+        )
+        self._scrollbar_visible = False
+        self._sync_job = None
+        self._last_size = (0, 0)
+
+        self.overflow_button = ctk.CTkButton(
+            self,
+            text="…",
+            width=24,
+            height=24,
+            corner_radius=7,
+            fg_color=CARD_ALT,
+            hover_color=CARD_HOVER,
+            border_width=1,
+            border_color=BORDER,
+            text_color=TEXT,
+            font=font,
+        )
+        self.overflow_button.configure(
+            command=lambda: overflow_command(self.overflow_button)
+        )
+        self.overflow_button.grid(row=0, column=1, sticky="e", padx=(4, 0))
+        self.overflow_button.grid_remove()
+        self._overflow_visible = False
+
+        self.body.bind("<Configure>", self._schedule_sync, add="+")
+        self.canvas.bind("<Configure>", self._on_canvas_configure, add="+")
+        self._schedule_sync()
+
+    def _on_canvas_configure(self, event) -> None:
+        size = (event.width, event.height)
+        if size == self._last_size:
+            return
+        self._last_size = size
+        self._schedule_sync()
+
+    def _schedule_sync(self, _event=None) -> None:
+        if self._sync_job is None:
+            self._sync_job = self.after_idle(self._sync_layout)
+
+    def _sync_layout(self) -> None:
+        self._sync_job = None
+        if not self.winfo_exists():
+            return
+        width = self.canvas.winfo_width()
+        height = self.canvas.winfo_height()
+        if width <= 1 or height <= 1:
+            return
+        content_width = self.body.winfo_reqwidth()
+        window_height = max(self.body.winfo_reqheight(), height)
+        self.canvas.itemconfigure(
+            self._window_id, width=content_width, height=window_height
+        )
+        self.canvas.configure(
+            scrollregion=(0, 0, content_width, window_height)
+        )
+        needs_scrollbar = content_width > width + 1
+        hidden_templates = False
+        if getattr(self.body, "_has_templates", False):
+            templates_right = 0
+            for child in self.body.winfo_children():
+                if getattr(child, "_template_add_button", False):
+                    continue
+                templates_right = max(
+                    templates_right,
+                    child.winfo_x() + child.winfo_width(),
+                )
+            hidden_templates = templates_right > width + 1
+
+        if needs_scrollbar != self._scrollbar_visible:
+            self._scrollbar_visible = needs_scrollbar
+            if needs_scrollbar:
+                self.scrollbar.grid()
+            else:
+                self.scrollbar.grid_remove()
+                self.canvas.xview_moveto(0.0)
+            self._schedule_sync()
+        if hidden_templates != self._overflow_visible:
+            self._overflow_visible = hidden_templates
+            if hidden_templates:
+                self.overflow_button.grid()
+            else:
+                self.overflow_button.grid_remove()
+            self._schedule_sync()
+
+    def refresh(self) -> None:
+        self._schedule_sync()
+
+    def scroll_by(self, units: int) -> None:
+        if self._scrollbar_visible and units:
+            self.canvas.xview_scroll(units, "units")
+
+    def destroy(self) -> None:
+        if self._sync_job is not None:
+            try:
+                self.after_cancel(self._sync_job)
+            except Exception:  # noqa: BLE001
+                pass
+            self._sync_job = None
+        super().destroy()
+
+
+class TemplateChip(ctk.CTkFrame):
+    """One template button with an inline ellipsis and inline rename editor."""
+
+    def __init__(
+        self,
+        master,
+        template_id: str,
+        name: str,
+        active: bool,
+        name_font,
+        menu_font,
+        on_select,
+        on_menu,
+        on_edit,
+        on_rename,
+        on_resized,
+    ) -> None:
+        super().__init__(
+            master,
+            width=66,
+            height=24,
+            corner_radius=7,
+            border_width=1,
+            border_color=BORDER,
+            fg_color=CARD_ALT,
+            bg_color=CARD,
+            cursor="hand2",
+        )
+        self.template_id = template_id
+        self.name = name
+        self.name_font = name_font
+        self.menu_font = menu_font
+        self.display_font = self._apply_font_scaling(name_font)
+        self.active = active
+        self._on_select = on_select
+        self._on_menu = on_menu
+        self._on_edit = on_edit
+        self._on_rename = on_rename
+        self._on_resized = on_resized
+        self._editing = False
+        self._validating = False
+        self._hover = False
+        self._entry = None
+        self.grid_propagate(False)
+        self.grid_rowconfigure(0, weight=1)
+        self.grid_columnconfigure(0, weight=1)
+        self.grid_columnconfigure(1, minsize=22)
+
+        self._name_label = tk.Label(
+            self,
+            text=name,
+            bg=CARD_ALT,
+            fg=TEXT,
+            font=self.display_font,
+            anchor="w",
+            padx=0,
+            pady=0,
+            borderwidth=0,
+            highlightthickness=0,
+            cursor="hand2",
+        )
+        self._name_label.grid(row=0, column=0, sticky="nsew", padx=(7, 2), pady=2)
+        self._menu_label = tk.Label(
+            self,
+            text="⋮",
+            bg=CARD_ALT,
+            fg=TEXT,
+            font=menu_font,
+            anchor="center",
+            padx=0,
+            pady=0,
+            borderwidth=0,
+            highlightthickness=0,
+            cursor="hand2",
+        )
+        self._menu_label.grid(row=0, column=1, sticky="nsew", padx=(0, 7), pady=2)
+
+        self._name_label.bind("<Button-1>", self._clicked_name)
+        self._name_label.bind("<Double-Button-1>", self._double_clicked_name)
+        self._menu_label.bind("<Button-1>", self._clicked_menu)
+        for widget in (self, self._name_label, self._menu_label):
+            widget.bind("<Enter>", self._entered, add="+")
+            widget.bind("<Leave>", self._left, add="+")
+        self._apply_style()
+
+    def _total_width(self, name: str | None = None) -> int:
+        text = self.name if name is None else name
+        name_width = max(54, int(self.name_font.measure(text)) + 14)
+        return name_width + 22
+
+    def _content_insets(self, border: int) -> tuple[int, int]:
+        scale = self._get_widget_scaling()
+        inset_x = max(1, int(7 * scale))
+        inset_y = max(1, int(max(border + 1, 2) * scale))
+        return inset_x, inset_y
+
+    def _apply_style(self) -> None:
+        highlighted = self.active or self._hover or self._editing
+        border = 2 if (self.active or self._editing) else 1
+        outline = (
+            TEMPLATE_ACTIVE_OUTLINE
+            if (self.active or self._editing)
+            else BORDER
+        )
+        background = CARD_HOVER if highlighted else CARD_ALT
+        self.configure(
+            width=self._total_width(),
+            height=24,
+            corner_radius=7,
+            border_width=border,
+            border_color=outline,
+            fg_color=background,
+        )
+        inset_x, inset_y = self._content_insets(border)
+        if not self._editing:
+            self._name_label.grid_configure(padx=(inset_x, 2), pady=inset_y)
+        self._menu_label.grid_configure(padx=(0, inset_x), pady=inset_y)
+        if self._entry is not None:
+            self._entry.grid_configure(padx=(inset_x, 2), pady=inset_y)
+        self._name_label.configure(bg=background)
+        self._menu_label.configure(bg=background)
+        if self._entry is not None:
+            self._entry.configure(bg=background)
+
+    def set_active(self, active: bool) -> None:
+        if self.active == active:
+            return
+        self.active = active
+        self._apply_style()
+
+    def _entered(self, _event=None) -> None:
+        if not self._hover:
+            self._hover = True
+            self._apply_style()
+
+    def _left(self, _event=None) -> None:
+        if self._hover:
+            self._hover = False
+            self._apply_style()
+
+    def _clicked_name(self, _event=None):
+        self._on_select(self.template_id)
+        return "break"
+
+    def _double_clicked_name(self, _event=None):
+        self._on_edit(self.template_id)
+        return "break"
+
+    def _clicked_menu(self, _event=None):
+        self._on_menu(self.template_id, self)
+        return "break"
+
+    def start_edit(self) -> None:
+        if self._editing:
+            self._select_all()
+            return
+        self._editing = True
+        self._name_label.grid_remove()
+        self._entry = tk.Entry(
+            self,
+            bg=CARD_HOVER,
+            fg=TEXT,
+            insertbackground=TEXT,
+            selectbackground=ACCENT,
+            selectforeground=BG,
+            relief="flat",
+            bd=0,
+            highlightthickness=0,
+            font=self.display_font,
+            exportselection=False,
+        )
+        self._entry.insert(0, self.name)
+        self._entry.grid(row=0, column=0, sticky="nsew", padx=(7, 2), pady=2)
+        self._entry.bind("<Return>", self._finish_edit)
+        self._entry.bind("<Escape>", self._cancel_edit)
+        self._entry.bind("<FocusOut>", self._focus_out)
+        self._apply_style()
+        self.after_idle(self._select_all)
+
+    def _select_all(self) -> None:
+        if self._entry is None or not self._editing:
+            return
+        try:
+            self._entry.focus_set()
+            self._entry.select_range(0, tk.END)
+            self._entry.icursor(tk.END)
+        except tk.TclError:
+            pass
+
+    def cancel_edit(self) -> None:
+        if not self._editing:
+            return
+        self._end_edit()
+        self._apply_style()
+
+    def _cancel_edit(self, _event=None):
+        self.cancel_edit()
+        return "break"
+
+    def _focus_out(self, _event=None):
+        if self._validating:
+            return "break"
+        self.cancel_edit()
+        return "break"
+
+    def _finish_edit(self, _event=None):
+        if not self._editing or self._entry is None:
+            return "break"
+        new_name = self._entry.get().strip()
+        if not new_name:
+            try:
+                self._entry.bell()
+                self._select_all()
+            except tk.TclError:
+                pass
+            return "break"
+        self._validating = True
+        try:
+            renamed = self._on_rename(self.template_id, new_name)
+        finally:
+            self._validating = False
+        if not renamed:
+            self._select_all()
+            return "break"
+        self.name = new_name
+        self._name_label.configure(text=new_name)
+        self._end_edit()
+        self._apply_style()
+        self._on_resized()
+        return "break"
+
+    def _end_edit(self) -> None:
+        self._editing = False
+        entry, self._entry = self._entry, None
+        if entry is not None:
+            entry.destroy()
+        self._name_label.grid()
+
+
 class Gui:
     def __init__(self, listen_port: int = 9100, rate: float = 72.0) -> None:
         ctk.set_appearance_mode("dark")
@@ -329,7 +711,7 @@ class Gui:
         self.root.title(APP_TITLE)
         self.root.configure(fg_color=BG)
         self.root.geometry(f"{NORMAL_WIDTH}x{NORMAL_HEIGHT}")
-        self.root.minsize(1040, 560)
+        self.root.minsize(1260, 560)
         self._tune_windows_resize()
 
         self.enabled_var = tk.BooleanVar(value=bool(self.data.get("enabled", True)))
@@ -338,6 +720,13 @@ class Gui:
         self._settings = load_settings()
         self.language = normalize_language(self._settings.get("language"))
         self.language_var = tk.StringVar(value=LANGUAGES[self.language])
+        self._template_store = template_store.load_store(self.language)
+        self._templates = self._template_store.get("templates") or []
+        self._active_template_id = self._template_store.get("active")
+        self.template_strip: TemplateStrip | None = None
+        self._template_chips: Dict[str, TemplateChip] = {}
+        self._template_plus_button: ctk.CTkButton | None = None
+        self._template_popup = None
         self.autostart_var = tk.BooleanVar(
             value=bool(self._settings.get("autostart", True))
         )
@@ -380,6 +769,9 @@ class Gui:
         self.root.bindtags((self._resize_bindtag,) + self.root.bindtags())
         self.root.bind_class(self._resize_bindtag, "<Configure>", self._on_root_configure)
         self.root.bind_all("<MouseWheel>", self._on_mouse_wheel, add="+")
+        self.root.bind(
+            "<Button-1>", lambda _event: self._close_template_popup(), add="+"
+        )
         self.root.after(300, self._center_window)
         self.root.after(120, self._style_titlebar)
         self.root.after(100, self._poll_tracker_status)
@@ -554,6 +946,7 @@ class Gui:
         if self._closed or event is None or event.widget is not self.root:
             return
         self._hide_tooltip()
+        self._close_template_popup()
         size = (event.width, event.height)
         if size == self._last_configure_size:
             return
@@ -616,6 +1009,7 @@ class Gui:
         self._pending_save = None
         try:
             self._save_file()
+            self._sync_active_template()
         except Exception as exc:  # noqa: BLE001
             self.save_var.set(self._t("Save failed: {error}", error=exc))
 
@@ -657,6 +1051,10 @@ class Gui:
         self.role_status_canvases.clear()
         self.role_status_ovals.clear()
         self.role_title_labels.clear()
+        self._template_chips.clear()
+        self._template_plus_button = None
+        self.template_strip = None
+        self._close_template_popup()
         self._destroy_tooltip()
         self.content.destroy()
         self._content_bounds = None
@@ -974,6 +1372,14 @@ class Gui:
             text_color=TEXT,
             font=self.font_small,
         ).pack(side="left", padx=(16, 0))
+        self.template_strip = TemplateStrip(
+            right,
+            self._show_template_overflow_menu,
+            self.font_tiny,
+        )
+        self.template_strip.pack(
+            side="left", fill="x", expand=True, padx=(16, 0)
+        )
         right_controls = ctk.CTkFrame(right, fg_color="transparent")
         right_controls.pack(side="right")
         self._toolbar_button(
@@ -998,6 +1404,7 @@ class Gui:
             font=self.font_small,
         ).pack(side="left", padx=(6, 0))
         self.header_right = right
+        self._render_templates()
 
         for index, role in enumerate(ROLE_ORDER):
             role_card = self._role_card(grid, role)
@@ -1117,6 +1524,431 @@ class Gui:
         self._settings = load_settings()
         self._refresh_role_ui()
 
+    # -- offset templates -------------------------------------------------
+    def _save_template_store(self) -> bool:
+        store = {
+            "version": template_store.TEMPLATES_VERSION,
+            "active": self._active_template_id,
+            "templates": self._templates,
+        }
+        try:
+            template_store.save_store(store)
+            self._template_store = store
+            return True
+        except OSError as exc:
+            messagebox.showerror(
+                APP_TITLE,
+                self._t("Could not save templates: {error}", error=exc),
+                parent=self.root,
+            )
+            return False
+
+    def _find_template(self, template_id: str) -> dict | None:
+        for template in self._templates:
+            if template.get("id") == template_id:
+                return template
+        return None
+
+    def _render_templates(self) -> None:
+        strip = self.template_strip
+        if strip is None:
+            return
+        fraction = strip.canvas.xview()[0] if self._template_chips else 0.0
+        for child in list(strip.body.winfo_children()):
+            child.destroy()
+        self._template_chips.clear()
+        self._template_plus_button = None
+        strip.body._has_templates = bool(self._templates)
+
+        if not self._templates:
+            ctk.CTkLabel(
+                strip.body,
+                text=self._t("No templates"),
+                font=self.font_tiny,
+                text_color=MUTED,
+            ).pack(side="left", padx=(4, 0))
+        else:
+            for template in self._templates:
+                template_id = template["id"]
+                active = template_id == self._active_template_id
+                chip = TemplateChip(
+                    strip.body,
+                    template_id,
+                    template["name"],
+                    active,
+                    self.font_button,
+                    self.font_tiny,
+                    on_select=self._select_template,
+                    on_menu=self._show_template_menu,
+                    on_edit=self._rename_template,
+                    on_rename=self._rename_template_inline,
+                    on_resized=strip.refresh,
+                )
+                chip.pack(side="left", padx=(0, 3))
+                self._template_chips[template_id] = chip
+
+        plus_button = ctk.CTkButton(
+            strip.body,
+            text="+",
+            width=24,
+            height=24,
+            corner_radius=7,
+            fg_color=CARD_ALT,
+            hover_color=CARD_HOVER,
+            border_width=1,
+            border_color=BORDER,
+            text_color=TEXT,
+            font=self.font_tiny,
+            command=self._create_template_from_current,
+        )
+        plus_button._template_add_button = True
+        plus_button.pack(side="left", padx=(3, 0))
+        self._template_plus_button = plus_button
+
+        strip.refresh()
+        if fraction > 0.0:
+            self.root.after_idle(
+                lambda f=fraction: self._scroll_templates_to(f)
+            )
+
+    def _scroll_templates_to(self, fraction: float) -> None:
+        strip = self.template_strip
+        if strip is None or self._closed:
+            return
+        try:
+            strip.canvas.xview_moveto(fraction)
+        except tk.TclError:
+            pass
+
+    def _ensure_template_visible(self, template_id: str) -> None:
+        strip = self.template_strip
+        chip = self._template_chips.get(template_id)
+        if strip is None or chip is None:
+            return
+
+        def adjust() -> None:
+            if strip is not self.template_strip or self._closed:
+                return
+            try:
+                total = max(strip.body.winfo_reqwidth(), 1)
+                width = strip.canvas.winfo_width()
+                left = chip.winfo_x()
+                right = left + chip.winfo_width()
+                view_left, view_right = strip.canvas.xview()
+                start = view_left * total
+                end = view_right * total
+                if left < start:
+                    strip.canvas.xview_moveto(left / total)
+                elif right > end:
+                    strip.canvas.xview_moveto(max(0.0, (right - width) / total))
+            except tk.TclError:
+                pass
+
+        strip.after_idle(adjust)
+
+    def _hidden_templates(self) -> list[dict]:
+        strip = self.template_strip
+        if strip is None:
+            return []
+        total = max(strip.body.winfo_reqwidth(), 1)
+        view_left, view_right = strip.canvas.xview()
+        start = view_left * total
+        end = view_right * total
+        hidden = []
+        for template in self._templates:
+            chip = self._template_chips.get(template["id"])
+            if chip is None:
+                continue
+            left = chip.winfo_x()
+            right = left + chip.winfo_width()
+            if left < start - 1 or right > end + 1:
+                hidden.append(template)
+        return hidden
+
+    def _select_template(self, template_id: str) -> None:
+        template = self._find_template(template_id)
+        if template is None:
+            return
+        self._sync_active_template()
+        self.data["offsets"] = template_store.copy_offsets(template["offsets"])
+        self._active_template_id = template_id
+        self._load_all_roles()
+        self._schedule_save()
+        if self._save_template_store():
+            for chip_id, chip in self._template_chips.items():
+                chip.set_active(chip_id == self._active_template_id)
+            self._ensure_template_visible(template_id)
+
+    def _next_template_name(self) -> str:
+        used = {template["name"].casefold() for template in self._templates}
+        for index in range(1, 10000):
+            candidate = self._t("Preset {n}", n=index)
+            if candidate.casefold() not in used:
+                return candidate
+        return self._t("Preset {n}", n=len(self._templates) + 1)
+
+    def _create_template_from_current(self) -> None:
+        template = template_store.new_template(
+            self._next_template_name(), self.data["offsets"]
+        )
+        self._templates.append(template)
+        self._active_template_id = template["id"]
+        if not self._save_template_store():
+            self._templates.pop()
+            self._active_template_id = self._template_store.get("active")
+            return
+        self._render_templates()
+        self.root.after_idle(lambda: self._scroll_templates_to(1.0))
+
+    def _sync_active_template(self) -> None:
+        if not self._active_template_id:
+            return
+        template = self._find_template(self._active_template_id)
+        if template is None:
+            return
+        new_offsets = template_store.copy_offsets(self.data["offsets"])
+        if new_offsets == template["offsets"]:
+            return
+        previous_offsets = template["offsets"]
+        template["offsets"] = new_offsets
+        if not self._save_template_store():
+            template["offsets"] = previous_offsets
+
+    def _rename_template(self, template_id: str) -> None:
+        chip = self._template_chips.get(template_id)
+        if chip is None:
+            return
+        for other_id, other in self._template_chips.items():
+            if other_id != template_id:
+                other.cancel_edit()
+        self._ensure_template_visible(template_id)
+        chip.start_edit()
+
+    def _rename_template_inline(self, template_id: str, new_name: str) -> bool:
+        template = self._find_template(template_id)
+        new_name = (new_name or "").strip()
+        if template is None or not new_name:
+            return False
+        if any(
+            other["id"] != template_id
+            and other["name"].casefold() == new_name.casefold()
+            for other in self._templates
+        ):
+            messagebox.showerror(
+                APP_TITLE,
+                self._t("A template with this name already exists"),
+                parent=self.root,
+            )
+            return False
+        previous_name = template["name"]
+        template["name"] = new_name
+        if not self._save_template_store():
+            template["name"] = previous_name
+            return False
+        return True
+
+    def _delete_template(self, template_id: str) -> None:
+        template = self._find_template(template_id)
+        if template is None:
+            return
+        if not messagebox.askyesno(
+            APP_TITLE,
+            self._t("Delete template “{name}”?", name=template["name"]),
+            parent=self.root,
+        ):
+            return
+        old_templates = self._templates
+        old_active = self._active_template_id
+        self._templates = [
+            item for item in self._templates if item["id"] != template_id
+        ]
+        if self._active_template_id == template_id:
+            self._active_template_id = None
+        if not self._save_template_store():
+            self._templates = old_templates
+            self._active_template_id = old_active
+            return
+        self._render_templates()
+
+    def _close_template_popup(self) -> None:
+        window, self._template_popup = self._template_popup, None
+        if window is not None:
+            try:
+                window.destroy()
+            except tk.TclError:
+                pass
+
+    def _invoke_popup_command(self, command) -> None:
+        self._close_template_popup()
+        self.root.after(0, command)
+
+    def _show_app_popup(self, items, widget) -> None:
+        self._close_template_popup()
+        if not items:
+            return
+        window = tk.Toplevel(self.root)
+        window.withdraw()
+        window.overrideredirect(True)
+        window.configure(bg=CARD_ALT)
+        try:
+            window.attributes("-topmost", True)
+        except tk.TclError:
+            pass
+        self._template_popup = window
+
+        label_width = max(
+            (
+                int(self.font_tiny.measure(label))
+                for label, command in items
+                if command is not None
+            ),
+            default=100,
+        )
+        menu_width = max(150, label_width + 34)
+        inner_height = 4
+        for _label, command in items:
+            inner_height += 9 if command is None else 28
+
+        frame = tk.Frame(
+            window,
+            bg=CARD_ALT,
+            highlightthickness=1,
+            highlightbackground=BORDER,
+            highlightcolor=BORDER,
+            bd=0,
+        )
+        frame.pack(fill="both", expand=True)
+        inner = tk.Frame(
+            frame, bg=CARD_ALT, width=menu_width, height=inner_height
+        )
+        inner.pack()
+        inner.pack_propagate(False)
+
+        y = 4
+        for label, command in items:
+            if command is None:
+                tk.Frame(inner, bg=BORDER, height=1).place(
+                    x=8, y=y, width=menu_width - 16
+                )
+                y += 9
+                continue
+            row = tk.Label(
+                inner,
+                text=label,
+                anchor="w",
+                bg=CARD_ALT,
+                fg=TEXT,
+                font=self.font_tiny,
+                padx=10,
+                pady=0,
+                cursor="hand2",
+            )
+            row.place(x=4, y=y, width=menu_width - 8, height=28)
+            row.bind("<Enter>", lambda _e, w=row: w.configure(bg=CARD_HOVER))
+            row.bind("<Leave>", lambda _e, w=row: w.configure(bg=CARD_ALT))
+            row.bind(
+                "<Button-1>",
+                lambda _e, c=command: self._invoke_popup_command(c),
+            )
+            y += 28
+
+        window.update_idletasks()
+        x = widget.winfo_rootx()
+        y_pos = widget.winfo_rooty() + widget.winfo_height() + 4
+        width = frame.winfo_reqwidth()
+        height = frame.winfo_reqheight()
+        x = max(4, min(x, self.root.winfo_screenwidth() - width - 4))
+        y_pos = max(
+            4, min(y_pos, self.root.winfo_screenheight() - height - 4)
+        )
+        window.geometry(f"+{x}+{y_pos}")
+        window.deiconify()
+        window.lift()
+        try:
+            window.focus_force()
+        except tk.TclError:
+            pass
+        window.bind("<Escape>", lambda _e: self._close_template_popup())
+        window.bind("<FocusOut>", lambda _e: self._close_template_popup())
+
+    def _show_template_menu(self, template_id: str, widget) -> None:
+        if self._find_template(template_id) is None:
+            return
+        self._show_app_popup(
+            [
+                (
+                    self._t("Rename"),
+                    lambda: self._rename_template(template_id),
+                ),
+                (
+                    self._t("Delete"),
+                    lambda: self._delete_template(template_id),
+                ),
+            ],
+            widget,
+        )
+
+    def _show_template_overflow_menu(self, widget) -> None:
+        hidden = self._hidden_templates()
+        self._show_app_popup(
+            [
+                (
+                    template["name"],
+                    lambda t=template["id"]: self._select_template(t),
+                )
+                for template in hidden
+            ],
+            widget,
+        )
+
+    def _template_offsets_from_raw(self, raw) -> dict:
+        if not isinstance(raw, dict):
+            raise ValueError(self._t("Missing offsets object"))
+        offsets = {}
+        for role in ROLE_ORDER:
+            entry = raw.get(role)
+            if not isinstance(entry, dict):
+                raise ValueError(self._t("{role} must be an object", role=role))
+            offsets[role] = {
+                "pos": self._offset_vector(
+                    entry.get("pos", [0.0, 0.0, 0.0]), f"{role} pos"
+                ),
+                "rot": self._offset_vector(
+                    entry.get("rot", [0.0, 0.0, 0.0]), f"{role} rot"
+                ),
+            }
+        return offsets
+
+    def _parse_templates_entries(self, entries) -> list[dict]:
+        if not isinstance(entries, list):
+            raise ValueError(self._t("Invalid templates file"))
+        imported = []
+        seen_ids: set[str] = set()
+        seen_names: set[str] = set()
+        for entry in entries:
+            if not isinstance(entry, dict):
+                raise ValueError(self._t("Invalid templates file"))
+            name = entry.get("name")
+            if not isinstance(name, str) or not name.strip():
+                raise ValueError(self._t("Template name cannot be empty"))
+            name = name.strip()
+            key = name.casefold()
+            if key in seen_names:
+                raise ValueError(self._t("Template names must be unique"))
+            seen_names.add(key)
+            offsets = self._template_offsets_from_raw(entry.get("offsets"))
+            template_id = entry.get("id")
+            if (
+                not isinstance(template_id, str)
+                or not template_id.strip()
+                or template_id in seen_ids
+            ):
+                template_id = None
+            template = template_store.new_template(name, offsets, template_id)
+            seen_ids.add(template["id"])
+            imported.append(template)
+        return imported
+
     # -- offsets import / export ------------------------------------------
     def _offset_vector(self, value, label: str) -> list[float]:
         if not isinstance(value, (list, tuple)) or len(value) != 3:
@@ -1134,9 +1966,19 @@ class Gui:
         )
         if not path:
             return
+        self._sync_active_template()
         payload = {
             "enabled": bool(self.enabled_var.get()),
             "offsets": self.data["offsets"],
+            "templates": [
+                {
+                    "id": template["id"],
+                    "name": template["name"],
+                    "offsets": template_store.copy_offsets(template["offsets"]),
+                }
+                for template in self._templates
+            ],
+            "active_template": self._active_template_id,
         }
         try:
             with open(path, "w", encoding="utf-8") as fh:
@@ -1177,17 +2019,44 @@ class Gui:
                     "pos": self._offset_vector(entry.get("pos", current["pos"]), f"{role} pos"),
                     "rot": self._offset_vector(entry.get("rot", current["rot"]), f"{role} rot"),
                 }
-            if "enabled" in raw:
-                self.enabled_var.set(bool(raw["enabled"]))
+            enabled_value = bool(raw["enabled"]) if "enabled" in raw else None
+            imported_templates = None
+            active_template = None
+            if "templates" in raw:
+                imported_templates = self._parse_templates_entries(
+                    raw.get("templates")
+                )
+                template_ids = {template["id"] for template in imported_templates}
+                active_template = raw.get(
+                    "active_template", raw.get("active")
+                )
+                if active_template not in template_ids:
+                    active_template = None
         except (OSError, ValueError, TypeError) as exc:
             messagebox.showerror(
                 APP_TITLE,
                 self._t("Could not import offsets: {error}", error=exc),
             )
             return
+        if imported_templates is not None:
+            old_templates = self._templates
+            old_active = self._active_template_id
+            self._templates = imported_templates
+            self._active_template_id = active_template
+            if not self._save_template_store():
+                self._templates = old_templates
+                self._active_template_id = old_active
+                return
+        if enabled_value is not None:
+            self.enabled_var.set(enabled_value)
         self.data["offsets"] = new_offsets
         self._load_all_roles()
         self._save_file()
+        self._sync_active_template()
+        if imported_templates is not None:
+            self._render_templates()
+            if self._active_template_id:
+                self._ensure_template_visible(self._active_template_id)
         self.save_var.set(f"{self._t('Imported')} {time.strftime('%H:%M:%S')}")
 
     def _on_enabled_toggle(self) -> None:
@@ -1205,6 +2074,15 @@ class Gui:
                     if units == 0:
                         units = -1 if delta > 0 else 1
                     area.scroll_by(units)
+                return "break"
+            strip = getattr(widget, "_template_scroll_area", None)
+            if strip is not None:
+                delta = getattr(event, "delta", 0)
+                if delta:
+                    units = -int(delta / 120)
+                    if units == 0:
+                        units = -1 if delta > 0 else 1
+                    strip.scroll_by(units)
                 return "break"
             widget = getattr(widget, "master", None)
         return None
@@ -1552,6 +2430,7 @@ class Gui:
         if self._closed:
             return
         self._hide_tooltip()
+        self._close_template_popup()
         if self._pending_save is not None:
             try:
                 self.root.after_cancel(self._pending_save)
@@ -1560,6 +2439,7 @@ class Gui:
             self._pending_save = None
         try:
             self._save_file()
+            self._sync_active_template()
         except Exception as exc:  # noqa: BLE001
             self.save_var.set(self._t("Save failed: {error}", error=exc))
         self.root.withdraw()
@@ -1580,6 +2460,7 @@ class Gui:
         self._closed = True
         self._stop_tray()
         self._destroy_tooltip()
+        self._close_template_popup()
         if self._tracker_status_job is not None:
             try:
                 self.root.after_cancel(self._tracker_status_job)
@@ -1596,6 +2477,7 @@ class Gui:
             self._pending_save = None
         try:
             self._save_file()
+            self._sync_active_template()
         except Exception:  # noqa: BLE001
             pass
         self.root.destroy()
